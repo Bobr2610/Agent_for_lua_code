@@ -33,6 +33,19 @@ services:
               count: all
               capabilities: [gpu]
 
+  ui:
+    build: .
+    container_name: localscript-ui
+    command: streamlit run ui/app.py --server.port=8501 --server.address=0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://api:8080
+    depends_on:
+      - api
+    networks:
+      - public_net
+
 networks:
   public_net:
     driver: bridge
