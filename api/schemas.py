@@ -13,6 +13,10 @@ class ValidationResult(BaseModel):
     static: str = "ok"
     iterations: int = 0
 
+class Metrics(BaseModel):
+    p95_latency_ms: float = 0.0
+    peak_vram_mb: float = 0.0
+
 
 class GenerationMeta(BaseModel):
     source: str = "model"
@@ -46,3 +50,4 @@ class GenerateResponse(BaseModel):
     generation: GenerationMeta = Field(default_factory=GenerationMeta)
     runtime: RuntimeMeta = Field(default_factory=RuntimeMeta)
     validation: ValidationResult = Field(default_factory=ValidationResult)
+    metrics: Metrics = Field(default_factory=Metrics)

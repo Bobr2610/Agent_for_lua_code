@@ -111,8 +111,10 @@ class AgentOrchestrator:
                     },
                 )
 
+        logger.info(f"[CLARIFY] Analyzing intent...")
         intent = self.intent.analyze(clean_prompt)
         if intent["need_clarification"] and not session.answers:
+            logger.info(f"[CLARIFY] Questions required: {len(intent['questions'])}")
             self.clarification.save_questions(session, intent["questions"])
             response = self.response_formatter.format(
                 session_id=sid,
@@ -252,6 +254,7 @@ class AgentOrchestrator:
                 break
 
             iterations += 1
+            logger.warning(f"[REFINE] Iteration {iterations}/{settings.max_refine_steps}. Validating found errors. Refactoring...")
             refined_raw = self.refiner.refine(best_code, errors)
             refined_code, refined_key_name = self.lowcode_contract.extract_lua_code(refined_raw)
             if refined_code.strip() == best_code.strip():
@@ -290,6 +293,17 @@ class AgentOrchestrator:
             refine_stop_reason = "max_refine_steps"
 
         status = "ok" if syntax_ok else ("partial" if best_code else "error")
+        if status != "ok":
+            logger.error(f"[VALIDATE] Final validation status: {status}. Errors: {errors}")
+        else:
+            logger.success(f"[VALIDATE] Valid code generated. Status: {status}")
+            
+        # Save to session
+        if hasattr(session, 'generated_code'):
+            session.generated_code = best_code
+            session.validator_errors = errors
+        self.sessions.save(sid)
+
         final_payload = self.lowcode_contract.build_lowcode_json_string(best_code, key_name)
         response = self.response_formatter.format(
             session_id=sid,

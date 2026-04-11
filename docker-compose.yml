@@ -13,8 +13,11 @@ services:
   ollama:
     image: ollama/ollama:latest
     container_name: localscript-ollama
-    ports:
-      - "11434:11434"
+    networks:
+      - internal_net
+    environment:
+      - OLLAMA_NUM_CTX=4096
+      - OLLAMA_NUM_PREDICT=256
     volumes:
       - ollama_data:/root/.ollama
     deploy:
@@ -22,6 +25,7 @@ services:
         reservations:
           devices:
             - driver: nvidia
+              count: all
               capabilities: [gpu]
 
   qdrant:
