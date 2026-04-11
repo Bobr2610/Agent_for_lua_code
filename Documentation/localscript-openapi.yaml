@@ -36,10 +36,6 @@ paths:
                 properties:
                   code:
                     type: string
-                    description: Сгенерированный Lua-код
+                    description: JSON-строка с Lua-скриптом в формате lua{...}lua
               example:
-                code: |
-                  function factorial(n)
-                    if n <= 1 then return 1 end
-                    return n * factorial(n - 1)
-                  end
+                code: '{"lastEmail":"lua{return wf.vars.emails[#wf.vars.emails]}lua"}'

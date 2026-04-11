@@ -4,11 +4,17 @@
 
 Сделать локальную агентскую систему, которая:
 - принимает задачу на русском или английском языке;
-- генерирует рабочий Lua-код;
+- генерирует рабочий Lua 5.5-код;
 - при необходимости задает уточняющие вопросы;
 - проверяет код автоматически;
 - исправляет ошибки итеративно;
 - не отправляет данные во внешние AI-сервисы.
+
+Ограничения LowCode (обязательные):
+- скрипт возвращается в JsonString формате `lua{...}lua` внутри JSON-объекта;
+- обращения к данным только прямые, без JsonPath;
+- переменные сценария читаются через `wf.vars`;
+- входные переменные запуска читаются через `wf.initVariables`.
 
 Система проектируется под ограничения конкурса:
 - только локальная open-source модель через Ollama;
@@ -56,7 +62,7 @@ flowchart TB
     KB[Локальная база шаблонов Lua]
 
     U -->|HTTP запрос с задачей| S
-    S -->|Lua-код + уточнения + статус| U
+    S -->|JSON с lua{...}lua + уточнения + статус| U
     S -->|Промпт генерации| O
     O -->|Ответ модели| S
     S -->|Проверка кода| V
@@ -152,13 +158,17 @@ docker compose up --build
 7. `ValidationOrchestrator`
 - запускает `luac -p`;
 - при наличии запускает `luacheck`;
-- нормализует ошибки для следующего шага.
+- проверяет запрет JsonPath и нормализует ошибки для следующего шага.
 
-8. `RefinementEngine`
+8. `LowCodeContract`
+- извлекает Lua-код из ответа модели (если модель вернула JSON/обертку);
+- нормализует итог в формат JSON-объекта с `lua{...}lua`.
+
+9. `RefinementEngine`
 - при ошибках делает до 3 циклов исправления;
 - на выходе возвращает лучший валидный вариант.
 
-9. `ResponseFormatter`
+10. `ResponseFormatter`
 - возвращает результат в формате API;
 - если код не удалось довести до OK, отдает лучшую версию + список ошибок.
 
@@ -171,7 +181,8 @@ flowchart TB
     C --> R
     R --> P[PromptBuilder]
     P --> G[CodeGenerator]
-    G --> V[ValidationOrchestrator]
+    G --> LC[LowCodeContract]
+    LC --> V[ValidationOrchestrator]
     V -->|ok| OUT[ResponseFormatter]
     V -->|errors and retries < 3| F[RefinementEngine]
     F --> V
@@ -198,6 +209,8 @@ localscript-agent/
     components/
       request_normalizer.py
       intent_analyzer.py
+      lowcode_contract.py
+      lowcode_policy.py
       clarification_manager.py
       retriever.py
       prompt_builder.py
@@ -253,15 +266,18 @@ sequenceDiagram
         AG->>KB: top-k Lua examples
         KB-->>AG: examples
         AG->>LLM: generate Lua with context
-        LLM-->>AG: code_v1
+        LLM-->>AG: raw_response_v1
+        AG->>AG: LowCodeContract.extract_lua_code
 
         loop max 3
             AG->>VAL: validate(code)
             VAL-->>AG: ok or errors
             alt errors
                 AG->>LLM: refine using errors
-                LLM-->>AG: code_next
+                LLM-->>AG: raw_response_next
+                AG->>AG: LowCodeContract.extract_lua_code
             else ok
+                AG->>AG: LowCodeContract.build_lowcode_json_string
                 AG-->>API: done + code
             end
         end
@@ -302,10 +318,16 @@ stateDiagram-v2
 { "prompt": "Функция factorial(n) для n >= 0" }
 ```
 
-- Выход:
+- Выход (LowCode-совместимый):
 
 ```json
-{ "code": "function factorial(n) ... end" }
+{ "code": "{\"result\":\"lua{return 42}lua\"}" }
+```
+
+Пример для сценария "последний email":
+
+```json
+{ "code": "{\"lastEmail\":\"lua{return wf.vars.emails[#wf.vars.emails]}lua\"}" }
 ```
 
 Рекомендуемое расширение (обратно совместимое):

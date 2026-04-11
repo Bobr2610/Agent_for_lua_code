@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from api.routes_generate import router as generate_router
 
@@ -9,3 +10,8 @@ app = FastAPI(
 )
 
 app.include_router(generate_router)
+
+
+@app.get("/health")
+def health() -> JSONResponse:
+    return JSONResponse({"status": "ok"})

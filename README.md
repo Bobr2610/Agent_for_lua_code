@@ -54,3 +54,13 @@ curl -X POST http://localhost:8080/generate \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Напиши функцию factorial(n) на Lua"}'
 ```
+
+## Тесты
+
+Добавлены unit-тесты под ограничения LowCode и публичные примеры (last email, try_count, initVariables, запрет JsonPath).
+
+Запуск:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py"
+```
