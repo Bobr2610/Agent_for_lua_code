@@ -1,15 +1,88 @@
-from dataclasses import dataclass
 import os
+from typing import Callable
+
+from dotenv import load_dotenv
 
 
-@dataclass(frozen=True)
 class Settings:
-    ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b-instruct-q4_K_M")
-    ollama_num_ctx: int = int(os.getenv("OLLAMA_NUM_CTX", "4096"))
-    ollama_num_predict: int = int(os.getenv("OLLAMA_NUM_PREDICT", "256"))
-    max_refine_steps: int = int(os.getenv("MAX_REFINE_STEPS", "3"))
-    top_k_examples: int = int(os.getenv("TOP_K_EXAMPLES", "3"))
+    def __init__(self) -> None:
+        load_dotenv()
+        if not os.getenv("OLLAMA_BASE_URL") and os.path.exists(".env.example"):
+            load_dotenv(".env.example", override=False)
+        self._errors: list[str] = []
+
+        self.ollama_base_url = self._require_str("OLLAMA_BASE_URL")
+        self.ollama_model = self._require_str("OLLAMA_MODEL")
+        self.ollama_num_ctx = self._require_int("OLLAMA_NUM_CTX")
+        self.ollama_num_predict = self._require_int("OLLAMA_NUM_PREDICT")
+        self.ollama_batch = self._require_int("OLLAMA_BATCH")
+        self.ollama_parallel = self._require_int("OLLAMA_PARALLEL")
+        self.ollama_timeout_sec = self._require_int("OLLAMA_TIMEOUT_SEC")
+        self.ollama_retry_attempts = self._require_int("OLLAMA_RETRY_ATTEMPTS")
+        self.ollama_retry_base_delay_sec = self._require_float("OLLAMA_RETRY_BASE_DELAY_SEC")
+        self.ollama_retry_backoff_factor = self._require_float("OLLAMA_RETRY_BACKOFF_FACTOR")
+        self.ollama_retry_jitter_sec = self._require_float("OLLAMA_RETRY_JITTER_SEC")
+        self.max_refine_steps = self._require_int("MAX_REFINE_STEPS")
+        self.refine_repeat_state_limit = self._require_int("REFINE_REPEAT_STATE_LIMIT")
+        self.refine_same_code_limit = self._require_int("REFINE_SAME_CODE_LIMIT")
+        self.top_k_examples = self._require_int("TOP_K_EXAMPLES")
+        self.ollama_retryable_status_codes = self._require_int_list("OLLAMA_RETRYABLE_STATUS_CODES")
+        self.context_compact_max_chars = self._read_optional_int("CONTEXT_COMPACT_MAX_CHARS", 7000)
+        self.context_compact_keep_recent = self._read_optional_int("CONTEXT_COMPACT_KEEP_RECENT", 4)
+
+    def get_runtime_config_errors(self) -> list[str]:
+        return list(self._errors)
+
+    def _require_str(self, name: str) -> str:
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            self._errors.append(f"agent_config: missing required env {name}")
+            return ""
+        return value.strip()
+
+    def _require_int(self, name: str) -> int:
+        return self._require_typed(name, int, 0)
+
+    def _require_float(self, name: str) -> float:
+        return self._require_typed(name, float, 0.0)
+
+    def _require_int_list(self, name: str) -> list[int]:
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            self._errors.append(f"agent_config: missing required env {name}")
+            return []
+
+        parsed: list[int] = []
+        for item in value.split(","):
+            token = item.strip()
+            if not token:
+                continue
+            try:
+                parsed.append(int(token))
+            except Exception:
+                self._errors.append(f"agent_config: invalid status code in {name}: {token!r}")
+        return parsed
+
+    def _require_typed(self, name: str, caster: Callable[[str], int | float], fallback: int | float) -> int | float:
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            self._errors.append(f"agent_config: missing required env {name}")
+            return fallback
+        try:
+            return caster(value.strip())
+        except Exception:
+            self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
+            return fallback
+
+    def _read_optional_int(self, name: str, fallback: int) -> int:
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            return fallback
+        try:
+            return int(value.strip())
+        except Exception:
+            self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
+            return fallback
 
 
 settings = Settings()
