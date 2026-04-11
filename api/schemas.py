@@ -12,6 +12,10 @@ class ValidationResult(BaseModel):
     static: str = "ok"
     iterations: int = 0
 
+class Metrics(BaseModel):
+    p95_latency_ms: float = 0.0
+    peak_vram_mb: float = 0.0
+
 
 class GenerateResponse(BaseModel):
     code: str = Field(description='JSON-строка с Lua-скриптом в формате lua{...}lua, например {"result":"lua{return 1}lua"}')
@@ -22,3 +26,4 @@ class GenerateResponse(BaseModel):
     iterations: int = 0
     model: str
     validation: ValidationResult = Field(default_factory=ValidationResult)
+    metrics: Metrics = Field(default_factory=Metrics)
