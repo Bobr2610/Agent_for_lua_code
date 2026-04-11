@@ -5,6 +5,7 @@ class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, description="Текст задачи на естественном языке")
     session_id: str | None = Field(default=None)
     clarification_answers: dict[str, str] = Field(default_factory=dict)
+    permission_replies: dict[str, str] = Field(default_factory=dict)
 
 
 class ValidationResult(BaseModel):
@@ -37,6 +38,7 @@ class GenerateResponse(BaseModel):
     code: str = Field(description='JSON-строка с Lua-скриптом в формате lua{...}lua, например {"result":"lua{return 1}lua"}')
     status: str = "ok"
     questions: list[str] = Field(default_factory=list)
+    permission_requests: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     session_id: str
     iterations: int = 0

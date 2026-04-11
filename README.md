@@ -5,7 +5,11 @@
 ## Что реализовано
 
 - FastAPI endpoint `POST /generate`
+- FastAPI endpoint `POST /generate/stream` (SSE, пошаговые события)
 - Агентный цикл: normalize -> clarify -> retrieve -> generate -> validate -> refine
+- Role-based subagents: explorer -> generator -> validator
+- Permission слой `allow/deny/ask` для внутренних действий агента
+- Context compaction для длинных сессий
 - Локальный вызов Ollama (`/api/generate`)
 - Валидация через `luac -p` и `luacheck` (если установлены)
 - Локальные Lua-шаблоны в `kb/templates`
@@ -110,6 +114,35 @@ curl -X POST http://localhost:8080/generate \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Напиши функцию factorial(n) на Lua"}'
 ```
+
+### Пример permission flow
+
+Если политика возвращает `ask`, API отдаст `status=need_permission` и список `permission_requests`.
+Повторный вызов выполняется с подтверждением:
+
+```bash
+curl -X POST http://localhost:8080/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Напиши функцию factorial(n) на Lua",
+    "permission_replies": {"task.generate": "allow", "session.compact": "allow"}
+  }'
+```
+
+### Пример SSE stream
+
+```bash
+curl -N -X POST http://localhost:8080/generate/stream \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"Сделай Lua функцию sum(a,b)","permission_replies":{"task.generate":"allow"}}'
+```
+
+События включают: `session.status`, `phase.started`, `phase.completed`, `task.started`, `task.completed`, `message.part.delta`, `validation.updated`, `permission.asked`, `response.final`.
+
+## Настройки compaction
+
+- `CONTEXT_COMPACT_MAX_CHARS` — порог длины истории для сжатия (по умолчанию `7000`)
+- `CONTEXT_COMPACT_KEEP_RECENT` — сколько последних сообщений оставлять без сжатия (по умолчанию `4`)
 
 ## Тесты
 

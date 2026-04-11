@@ -10,6 +10,9 @@ class SessionState:
     prompt_history: list[str] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
     answers: dict[str, str] = field(default_factory=dict)
+    compacted_summaries: list[str] = field(default_factory=list)
+    pending_permissions: list[str] = field(default_factory=list)
+    compaction_count: int = 0
 
 
 class SessionStore:
