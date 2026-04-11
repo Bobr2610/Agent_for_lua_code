@@ -8,12 +8,21 @@ services:
       - "8080:8080"
     depends_on:
       - ollama
+    networks:
+      - public_net
+      - internal_net
+    volumes:
+      - ./data:/app/data
+      - ./kb:/app/kb
 
   ollama:
     image: ollama/ollama:latest
     container_name: localscript-ollama
-    ports:
-      - "11434:11434"
+    networks:
+      - internal_net
+    environment:
+      - OLLAMA_NUM_CTX=4096
+      - OLLAMA_NUM_PREDICT=256
     volumes:
       - ollama_data:/root/.ollama
     deploy:
@@ -21,7 +30,15 @@ services:
         reservations:
           devices:
             - driver: nvidia
+              count: all
               capabilities: [gpu]
+
+networks:
+  public_net:
+    driver: bridge
+  internal_net:
+    driver: bridge
+    internal: true
 
 volumes:
   ollama_data:
