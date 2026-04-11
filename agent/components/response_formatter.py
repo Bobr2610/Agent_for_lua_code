@@ -19,6 +19,8 @@ class ResponseFormatter:
         latency_ms: int = 0,
         refine_stop_reason: str = "none",
         retrieval_top_scores: list[dict] | None = None,
+        retriever_config_errors: list[str] | None = None,
+        runtime_config_errors: list[str] | None = None,
     ) -> dict:
         syntax_result = "ok" if syntax_ok else "error"
         static_result = "ok" if static_ok else ("warn" if not errors else "error")
@@ -41,6 +43,8 @@ class ResponseFormatter:
                 "latency_ms": latency_ms,
                 "refine_stop_reason": refine_stop_reason,
                 "retrieval_top_scores": retrieval_top_scores or [],
+                "retriever_config_errors": retriever_config_errors or [],
+                "runtime_config_errors": runtime_config_errors or [],
             },
             "validation": {
                 "syntax": syntax_result,

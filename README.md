@@ -9,6 +9,8 @@
 - Локальный вызов Ollama (`/api/generate`)
 - Валидация через `luac -p` и `luacheck` (если установлены)
 - Локальные Lua-шаблоны в `kb/templates`
+- Гибридный retriever: lexical + spaCy + BGE embeddings + BGE reranker (CPU-first, fallback-safe)
+- Qdrant-поддержка для плотного поиска по file-first индексу кодовой базы
 
 ## Структура
 
@@ -26,17 +28,71 @@
 pip install -r requirements.txt
 ```
 
-3. Запустите API:
+3. (Рекомендуется) Загрузите модель spaCy для русского языка:
+
+```bash
+python -m spacy download ru_core_news_md
+```
+
+4. Запустите API:
 
 ```bash
 uvicorn api.main:app --reload --host 0.0.0.0 --port 8080
 ```
+
+## Настройки Retriever (CPU-first)
+
+Retriever не захардкожен: все ключевые параметры вынесены в `.env`.
+
+- `RETRIEVER_CPU_ONLY=true` — форсирует запуск моделей на CPU
+- `RETRIEVER_USE_SPACY=true` — включает лемматизацию spaCy
+- `RETRIEVER_USE_EMBEDDINGS=true` — включает BGE эмбеддер
+- `RETRIEVER_USE_RERANKER=true` — включает BGE reranker
+- `RETRIEVER_SPACY_MODEL=<название spaCy модели>`
+- `RETRIEVER_SPACY_FALLBACK_MODELS=model1,model2`
+- `RETRIEVER_EMBEDDING_MODEL=<HF model id>`
+- `RETRIEVER_RERANKER_MODEL=<HF model id>`
+- `RETRIEVER_SYNONYMS_PATH=kb/retriever/synonyms.json`
+- `RETRIEVER_IGNORE_DIRS_PATH=kb/retriever/ignore_dirs.txt`
+
+Если модели spaCy/BGE не установлены или не загрузились, retriever автоматически переключается на lexical fallback и продолжает работу без падения сервиса.
 
 ## Однострочный запуск через Docker
 
 ```bash
 docker compose up --build
 ```
+
+Это поднимет `api`, `ollama` и `qdrant` (порт `6333`).
+
+## File-first индексация кодовой базы
+
+Retriever индексирует проект по файлам и чанкам строк:
+
+- корень индекса: `RETRIEVER_INDEX_ROOT`
+- расширения файлов: `RETRIEVER_INDEX_EXTENSIONS`
+- размер чанка: `RETRIEVER_INDEX_CHUNK_LINES`
+- перекрытие чанков: `RETRIEVER_INDEX_CHUNK_OVERLAP_LINES`
+
+Индексация и upsert в Qdrant выполняются лениво при первом retrieval-запросе.
+
+## Qdrant режим retriever
+
+- `RETRIEVER_ENABLE_QDRANT=true` — включить векторный бэкенд Qdrant
+- `RETRIEVER_QDRANT_URL=<url>`
+- `RETRIEVER_QDRANT_COLLECTION=<collection>`
+
+Если Qdrant недоступен, retriever автоматически работает в локальном режиме (lexical + локальные embeddings).
+
+## Быстрая оценка Retrieval (MRR/NDCG)
+
+Запуск:
+
+```bash
+python tools/retrieval_eval.py
+```
+
+Скрипт считает `MRR@k` и `NDCG@k` на базовых эталонных запросах.
 
 ## Ollama модель и параметры для демо
 

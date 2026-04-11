@@ -23,8 +23,8 @@ class CodeGenerator:
             "options": {
                 "num_ctx": settings.ollama_num_ctx,
                 "num_predict": settings.ollama_num_predict,
-                "batch": 1,
-                "parallel": 1,
+                "batch": settings.ollama_batch,
+                "parallel": settings.ollama_parallel,
             },
         }
 
@@ -75,4 +75,4 @@ class CodeGenerator:
 
     @staticmethod
     def _is_retryable_status(status_code: int) -> bool:
-        return status_code in {408, 425, 429, 500, 502, 503, 504}
+        return status_code in set(settings.ollama_retryable_status_codes)

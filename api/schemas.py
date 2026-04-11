@@ -29,6 +29,8 @@ class RuntimeMeta(BaseModel):
     latency_ms: int = 0
     refine_stop_reason: str = "none"
     retrieval_top_scores: list[RetrievalScore] = Field(default_factory=list)
+    retriever_config_errors: list[str] = Field(default_factory=list)
+    runtime_config_errors: list[str] = Field(default_factory=list)
 
 
 class GenerateResponse(BaseModel):

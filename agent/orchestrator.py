@@ -58,6 +58,9 @@ class AgentOrchestrator:
             )
 
         retrieval_items = self.retriever.top_k_with_scores(clean_prompt, settings.top_k_examples)
+        retriever_config_errors = self.retriever.get_runtime_config_errors()
+        agent_config_errors = settings.get_runtime_config_errors()
+        runtime_config_errors = agent_config_errors + retriever_config_errors
         examples = [item["text"] for item in retrieval_items]
         retrieval_top_scores = [
             {"name": item.get("name", ""), "score": item.get("score", 0.0)}
@@ -135,6 +138,8 @@ class AgentOrchestrator:
             latency_ms=self._latency_ms(started_at),
             refine_stop_reason=refine_stop_reason,
             retrieval_top_scores=retrieval_top_scores,
+            retriever_config_errors=retriever_config_errors,
+            runtime_config_errors=runtime_config_errors,
         )
         self._log_eval_report(response)
         return response

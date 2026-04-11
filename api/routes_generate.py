@@ -34,6 +34,8 @@ def generate(request: GenerateRequest) -> GenerateResponse:
                 latency_ms=0,
                 refine_stop_reason="route_exception",
                 retrieval_top_scores=[],
+                retriever_config_errors=[],
+                runtime_config_errors=[],
             ),
             validation=ValidationResult(syntax="error", static="error", iterations=0),
         )
@@ -62,6 +64,8 @@ def generate(request: GenerateRequest) -> GenerateResponse:
             )
             for item in runtime_data.get("retrieval_top_scores", [])
         ],
+        retriever_config_errors=runtime_data.get("retriever_config_errors", []),
+        runtime_config_errors=runtime_data.get("runtime_config_errors", []),
     )
     response = GenerateResponse(
         code=result["code"],
