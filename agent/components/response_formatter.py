@@ -13,6 +13,12 @@ class ResponseFormatter:
         iterations: int,
         syntax_ok: bool = True,
         static_ok: bool = True,
+        generation_source: str = "model",
+        generation_attempts: int = 1,
+        generation_error: str = "",
+        latency_ms: int = 0,
+        refine_stop_reason: str = "none",
+        retrieval_top_scores: list[dict] | None = None,
     ) -> dict:
         syntax_result = "ok" if syntax_ok else "error"
         static_result = "ok" if static_ok else ("warn" if not errors else "error")
@@ -25,6 +31,17 @@ class ResponseFormatter:
             "errors": errors,
             "iterations": iterations,
             "model": settings.ollama_model,
+            "generation": {
+                "source": generation_source,
+                "attempts": generation_attempts,
+                "used_fallback": generation_source != "model",
+                "fallback_reason": generation_error,
+            },
+            "runtime": {
+                "latency_ms": latency_ms,
+                "refine_stop_reason": refine_stop_reason,
+                "retrieval_top_scores": retrieval_top_scores or [],
+            },
             "validation": {
                 "syntax": syntax_result,
                 "static": static_result,
