@@ -296,7 +296,7 @@ class AgentOrchestrator:
         if status != "ok":
             logger.error(f"[VALIDATE] Final validation status: {status}. Errors: {errors}")
         else:
-            logger.success(f"[VALIDATE] Valid code generated. Status: {status}")
+            logger.info(f"[VALIDATE] Valid code generated. Status: {status}")
             
         # Save to session
         if hasattr(session, 'generated_code'):

@@ -17,6 +17,8 @@ class SessionState:
     compacted_summaries: list[str] = field(default_factory=list)
     pending_permissions: list[str] = field(default_factory=list)
     compaction_count: int = 0
+    generated_code: str = ""
+    validator_errors: list[str] = field(default_factory=list)
 
 
 class SessionStore:
