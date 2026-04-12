@@ -10,6 +10,13 @@
 - исправляет ошибки итеративно;
 - не отправляет данные во внешние AI-сервисы.
 
+Система реализована с:
+- FastAPI endpoints `/generate` и `/generate/stream` (SSE)
+- Agent Orchestrator в `agent/core/orchestrator.py`
+- Гибридный retriever: lexical + spaCy + BGE embeddings + BGE reranker
+- Qdrant для file-first индексации кодовой базы
+- GPUMonitor для отслеживания пикового VRAM
+
 Ограничения LowCode (обязательные):
 - скрипт возвращается в JsonString формате `lua{...}lua` внутри JSON-объекта;
 - обращения к данным только прямые, без JsonPath;
@@ -83,47 +90,69 @@ flowchart TB
 ### Контейнеры системы
 
 1. `api` (FastAPI):
-- реализует контракт `POST /generate`;
-- валидирует входные данные;
-- управляет сессией.
+ - `api/main.py` — точка входа FastAPI
+ - `api/routes_generate.py` — реализует контракт `POST /generate` и `POST /generate/stream`
+ - валидирует входные данные, управляет сессией
 
-2. `agent` (Python orchestrator в `agent/core/`):
-- логика агентного цикла;
-- роутинг между этапами Clarify → Retrieve → Generate → Validate → Refine;
-- все компоненты агента теперь в `agent/core/` (следует паттерну cmw-rag).
+2. `rag_engine/api` (слой API внутри rag_engine):
+ - `rag_engine/api/routes_generate.py` — содержит логику генерации с GPUMonitor
+ - `rag_engine/api/schemas.py` — схемы запросов/ответов
+ - использует тот же `AgentOrchestrator`
 
-3. `rag_engine` (RAG engine):
-- retrieval для поиска шаблонов;
-- LLM менеджер;
-- инструменты валидации и оценки.
+3. `agent` (Python orchestrator в `agent/core/`):
+ - логика агентного цикла
+ - роутинг между этапами Clarify → Retrieve → Generate → Validate → Refine
+ - все компоненты агента в `agent/core/` (следует паттерну cmw-rag)
 
-4. `ollama`:
-- локальная LLM;
-- работает на GPU;
-- без внешних API.
+4. `rag_engine` (вспомогательные модули):
+ - `rag_engine/retrieval/` — Retriever с гибридным поиском
+ - `rag_engine/llm/` — LLM менеджер, agent_factory, middleware, compression
+ - `rag_engine/kb/` — Knowledge base, vector store (Qdrant), templates
+ - `rag_engine/validator/` — валидация через luac/luacheck
+ - `rag_engine/config/` — настройки, models.yaml, lua_tasks.yaml
 
-5. `validator`:
-- синтаксическая проверка (`luac -p`);
-- статический анализ (`luacheck`, если включен);
-- форматированный ответ об ошибках.
+5. `ollama` (Docker-сервис):
+ - локальная LLM
+ - работает на GPU
+ - без внешних API
 
-6. `kb` (локальный retrieval):
-- набор шаблонов и типовых задач Lua;
-- локальный индекс (например, Chroma/FAISS).
+6. `qdrant` (Docker-сервис):
+ - векторная база данных для плотного поиска
+ - используется для file-first индексации кодовой базы
 
-7. `ui` (опционально):
-- демо-интерфейс для питча;
-- может работать поверх того же API.
+7. `validator` (отдельный Python-пакет):
+ - синтаксическая проверка (`luac -p`)
+ - статический анализ (`luacheck`, если включен)
+ - форматированный ответ об ошибках
+
+8. `kb` (локальные шаблоны):
+ - набор Lua-шаблонов в `rag_engine/kb/templates/`
+ - локальный индекс (Chroma/FAISS fallback + Qdrant)
+
+9. `ui` (опционально):
+ - демо-интерфейс для питча
+ - может работать поверх того же API
 
 ```mermaid
 flowchart LR
     U[User Browser or CLI] --> API[API Container FastAPI 8080]
     API --> AG[Agent Container Orchestrator]
     AG --> OLL[Ollama Container 11434 GPU]
+    AG --> RAG[rag_engine Container]
+    RAG --> KB[KB + Templates + Retriever]
+    RAG --> QDR[Qdrant Container 6333]
     AG --> VAL[Validator Container Lua tools]
-    AG --> KB[KB Container Local retrieval]
-    API --> UI[Optional UI Container]
+    API --> RAGAPI[rag_engine API Route]
 ```
+
+### Docker Compose профили запуска
+
+| Профиль | Описание | Команда |
+|---------|----------|---------|
+| `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
+| `api` | Только API сервис | `docker compose up -d` |
+| `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
+| `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
 
 ### Однострочный запуск
 
@@ -135,50 +164,61 @@ docker compose up --build
 
 ## 5. C4 Level 3 — Components (внутри Agent Container)
 
-> **Важно**: Все компоненты агента теперь находятся в `agent/core/` — это следует паттерну cmw-rag. Ранее был `rag_engine/agent/` который дублировал `agent/components/`, теперь архитектура упрощена.
+> **Важно**: Все компоненты агента находятся в `agent/core/`. API layer использует `rag_engine/api/` для маршрутизации.
 
-### Основные компоненты
+### Основные компоненты в agent/core/
 
 1. `RequestNormalizer`
-- очищает и нормализует пользовательский запрос;
-- определяет язык ответа (RU/EN).
+ - очищает и нормализует пользовательский запрос
+ - определяет язык ответа (RU/EN)
 
 2. `IntentAndAmbiguityAnalyzer`
-- определяет, достаточно ли данных для генерации;
-- если данных мало, формирует уточняющие вопросы.
+ - определяет, достаточно ли данных для генерации
+ - если данных мало, формирует уточняющие вопросы
 
 3. `ClarificationManager`
-- хранит вопросы и ответы по сессии;
-- возвращает статус `need_clarification`.
+ - хранит вопросы и ответы по сессии
+ - возвращает статус `need_clarification`
 
-4. `Retriever`
-- находит релевантные локальные Lua-примеры;
-- готовит few-shot контекст.
+4. `Retriever` (также в `rag_engine/retrieval/retriever.py`)
+ - находит релевантные локальные Lua-примеры
+ - гибридный поиск: lexical + spaCy + BGE embeddings + BGE reranker
+ - file-first индексация кодовой базы через Qdrant
 
 5. `PromptBuilder`
-- собирает безопасный системный промпт;
-- добавляет правила генерации Lua и ограничения.
+ - собирает безопасный системный промпт
+ - добавляет правила генерации Lua и ограничения
 
 6. `CodeGenerator`
-- вызывает Ollama;
-- получает первичный Lua-код.
+ - вызывает Ollama через `/api/generate`
+ - получает первичный Lua-код
 
 7. `ValidationOrchestrator`
-- запускает `luac -p`;
-- при наличии запускает `luacheck`;
-- проверяет запрет JsonPath и нормализует ошибки для следующего шага.
+ - запускает `luac -p`
+ - при наличии запускает `luacheck`
+ - проверяет запрет JsonPath и нормализует ошибки для следующего шага
 
 8. `LowCodeContract`
-- извлекает Lua-код из ответа модели (если модель вернула JSON/обертку);
-- нормализует итог в формат JSON-объекта с `lua{...}lua`.
+ - извлекает Lua-код из ответа модели (если модель вернула JSON/обертку)
+ - нормализует итог в формат JSON-объекта с `lua{...}lua`
 
 9. `RefinementEngine`
-- при ошибках делает до 3 циклов исправления;
-- на выходе возвращает лучший валидный вариант.
+ - при ошибках делает до 3 циклов исправления
+ - на выходе возвращает лучший валидный вариант
 
 10. `ResponseFormatter`
-- возвращает результат в формате API;
-- если код не удалось довести до OK, отдает лучшую версию + список ошибок.
+ - возвращает результат в формате API
+ - если код не удалось довести до OK, отдает лучшую версию + список ошибок
+
+11. `PermissionManager`
+ - управляет allow/deny/ask для внутренних действий агента
+
+12. `SubagentLayer`
+ - role-based subagents: explorer -> generator -> validator
+ - инкапсулирует логику работы с под-агентами
+
+13. `ContextCompactor`
+ - сжимает контекст для длинных сессий
 
 ```mermaid
 flowchart TB
@@ -200,13 +240,14 @@ flowchart TB
 
 ## 6. C4 Level 4 — Code/Module Design
 
-Структура проекта (следует паттерну cmw-rag):
+Структура проекта:
 
 ```text
 mts-true-tech/
   docker-compose.yml
   README.md
   .env.example
+  requirements.txt
   api/
     main.py
     schemas.py
@@ -217,37 +258,74 @@ mts-true-tech/
       orchestrator.py
       session_store.py
       config.py
-      components/
-        request_normalizer.py
-        intent_analyzer.py
-        lowcode_contract.py
-        lowcode_policy.py
-        clarification_manager.py
-        retriever.py
-        prompt_builder.py
-        code_generator.py
-        validation_orchestrator.py
-        refinement_engine.py
-        response_formatter.py
-        context_compactor.py
-        permission_manager.py
-        subagent_layer.py
+      request_normalizer.py
+      intent_analyzer.py
+      lowcode_contract.py
+      lowcode_policy.py
+      clarification_manager.py
+      retriever.py
+      prompt_builder.py
+      code_generator.py
+      validation_orchestrator.py
+      refinement_engine.py
+      response_formatter.py
+      context_compactor.py
+      permission_manager.py
+      subagent_layer.py
       prompts/
         system_lua_ru_en.txt
         clarify.txt
         refine_from_errors.txt
   rag_engine/
     api/
+      __init__.py
+      main.py
+      app.py
+      routes.py
+      routes_generate.py
+      schemas.py
+      stream_helpers.py
     config/
+      __init__.py
+      settings.py
+      models.yaml
+      lua_tasks.yaml
     kb/
+      __init__.py
+      vector_store/
+        qdrant_client.py
+      retriever/
+        synonyms.json
+        ignore_dirs.txt
+      templates/
+        *.lua
+      ingest.py
     llm/
+      __init__.py
+      llm_manager.py
+      agent_factory.py
+      fallback.py
+      schemas.py
+      prompts.py
+      middleware.py
+      compression.py
+      tools/
+        analyse_user_request.py
     retrieval/
-    storage/
-    tests/
-    tools/
-    ui/
-    utils/
+      retriever.py
     validator/
+      validator_service.py
+      runners/
+        run_luac.py
+        run_luacheck.py
+    utils/
+      context_tracker.py
+    ui/
+      app.py
+      gradio_app.py
+    tools/
+      retrieval_eval.py
+    tests/
   validator/
     validator_service.py
     runners/
@@ -255,18 +333,33 @@ mts-true-tech/
       run_luacheck.py
   kb/
     ingest.py
-    index_store/
-    templates/
+    vector_store/
+      qdrant_client.py
+  llm/
+    fallback.py
+    schemas.py
+    prompts.py
+    llm_manager.py
+    tools/
+      analyse_user_request.py
+  utils/
+    context_tracker.py
   ui/
     app.py
+  tools/
+    retrieval_eval.py
+  tests/
 ```
 
 Назначение модулей:
-- `api`: внешний контракт и транспорт;
-- `agent`: вся бизнес-логика агентности;
-- `validator`: отдельный и проверяемый контур валидации;
-- `kb`: локальные знания и воспроизводимость;
-- `ui`: только слой демонстрации.
+- `api/` — внешний контракт и транспорт (FastAPI)
+- `agent/core/` — бизнес-логика агентности, оркестратор
+- `rag_engine/` — RAG-движок, LLM менеджмент, retrieval, KB
+- `validator/` — проверка Lua-кода (дублирует rag_engine/validator)
+- `kb/` — Knowledge base, шаблоны
+- `llm/` — LLM менеджер (дублирует rag_engine/llm)
+- `ui/` — слой демонстрации
+- `tests/` — тесты (pytest)
 
 ---
 
@@ -333,42 +426,82 @@ stateDiagram-v2
 
 ---
 
-## 9. API-контракт (из localscript-openapi)
+## 9. API-контракт
 
-Минимально обязательный endpoint:
+### Основные endpoints
 
-- `POST /generate`
-- Вход:
+#### POST /generate (из `api/routes_generate.py` и `rag_engine/api/routes_generate.py`)
+
+Вход:
 
 ```json
-{ "prompt": "Функция factorial(n) для n >= 0" }
+{
+  "prompt": "Функция factorial(n) для n >= 0",
+  "session_id": "uuid (опционально)",
+  "clarification_answers": {},
+  "permission_replies": {}
+}
 ```
 
-- Выход (LowCode-совместимый):
+Выход (LowCode-совместимый):
+
+```json
+{
+  "code": "{\"result\":\"lua{return 42}lua\"}",
+  "status": "ok|need_clarification|partial",
+  "questions": [],
+  "permission_requests": [],
+  "errors": [],
+  "session_id": "uuid",
+  "iterations": 0,
+  "model": "qwen2.5-coder:7b",
+  "generation": {
+    "source": "model",
+    "attempts": 1,
+    "used_fallback": false,
+    "fallback_reason": ""
+  },
+  "runtime": {
+    "latency_ms": 1500,
+    "refine_stop_reason": "none",
+    "retrieval_top_scores": [{"name": "factorial.lua", "score": 0.95}],
+    "retriever_config_errors": [],
+    "runtime_config_errors": []
+  },
+  "validation": {
+    "syntax": "ok|error",
+    "static": "ok|warn|error",
+    "iterations": 2
+  },
+  "metrics": {
+    "p95_latency_ms": 2000.0,
+    "peak_vram_mb": 6144.0
+  }
+}
+```
+
+#### POST /generate/stream (SSE)
+
+Пошаговая генерация событий:
+- `start` — начало генерации
+- `retrieval` — результаты retrieval
+- `generation` — генерация от модели
+- `validation` — результаты валидации
+- `refine` — итерация refinement
+- `done` — завершение
+
+### Примеры LowCode-формата
+
+Сценарий "функция factorial":
 
 ```json
 { "code": "{\"result\":\"lua{return 42}lua\"}" }
 ```
 
-Пример для сценария "последний email":
+Сценарий "последний email":
 
 ```json
 { "code": "{\"lastEmail\":\"lua{return wf.vars.emails[#wf.vars.emails]}lua\"}" }
-```
-
-Рекомендуемое расширение (обратно совместимое):
-
-```json
-{
-  "code": "...",
-  "status": "done|need_clarification|partial",
-  "questions": ["..."],
-  "validation": {
-    "syntax": "ok|error",
-    "static": "ok|warn|error",
-    "iterations": 2
-  }
-}
 ```
 
 ---
