@@ -6,6 +6,8 @@ services:
       - .env
     ports:
       - "8080:8080"
+    networks:
+      - internal_net
     depends_on:
       - ollama
       - qdrant
@@ -36,7 +38,12 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks:
+      - internal_net
 
 volumes:
   ollama_data:
   qdrant_data:
+
+networks:
+  internal_net:
