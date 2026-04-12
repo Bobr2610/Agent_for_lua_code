@@ -5,7 +5,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 import json
 
-from agent.orchestrator import AgentOrchestrator
+from agent.core.orchestrator import AgentOrchestrator
 from api.schemas import GenerateRequest, GenerateResponse, GenerationMeta, RetrievalScore, RuntimeMeta, ValidationResult
 
 router = APIRouter()
@@ -121,7 +121,7 @@ def generate(request: GenerateRequest) -> GenerateResponse:
         generation=generation,
         runtime=runtime,
         validation=validation,
-        metrics=Metrics(p95_latency_ms=latency, peak_vram_mb=peak_vram)
+        metrics=Metrics(p95_latency_ms=runtime.latency_ms, peak_vram_mb=0.0)
     )
     return response
 
