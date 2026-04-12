@@ -125,7 +125,7 @@ def clarify_requirements(task: str, missing_info: list[str]) -> str:
 @tool
 def retrieve_lua_examples(query: str) -> str:
     """Retrieve relevant Lua code examples from local knowledge base."""
-    # FAISS/ChromaDB локально, без внешних API
+    # Qdrant локально, без внешних API
 ```
 
 ---

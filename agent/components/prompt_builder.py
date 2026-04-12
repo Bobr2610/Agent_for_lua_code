@@ -13,15 +13,18 @@ class PromptBuilder:
         language: str,
         examples: list[str],
         answers: dict[str, str],
+        memory_hints: list[str],
     ) -> str:
         examples_block = "\n\n".join(f"Example #{i + 1}:\n{ex}" for i, ex in enumerate(examples))
         answers_block = "\n".join(f"- {k}: {v}" for k, v in answers.items())
+        memory_block = "\n".join(f"- {item}" for item in memory_hints)
 
         return (
             f"{self.system_prompt}\n"
             f"Language: {language}\n"
             f"User task: {user_prompt}\n"
             f"Clarifications:\n{answers_block or '- none'}\n"
+            f"Memory context:\n{memory_block or '- none'}\n"
             f"Reference examples:\n{examples_block or '- none'}\n"
             "Generate final Lua code now."
         )

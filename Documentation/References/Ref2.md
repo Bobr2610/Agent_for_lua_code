@@ -48,7 +48,7 @@ graph TB
         Agent["Agent Container\nPython Agent Loop\nLangGraph / custom"]
         Ollama["Ollama Container\n:11434\nqwen2.5-coder:7b-q4"]
         Validator["Validator Container\nluac + luacheck\nPython subprocess"]
-        VectorDB["VectorDB Container\nChromaDB :8001\nЛокальные шаблоны Lua"]
+        VectorDB["VectorDB Container\nQdrant :6333\nЛокальные шаблоны Lua"]
         UI["UI Container\nGradio / Streamlit :7860"]
     end
 
@@ -164,7 +164,7 @@ lua-coding-assistant/
 │   └── validator.py     # subprocess luac / luacheck
 ├── knowledge_base/
 │   ├── templates/       # Lua-шаблоны задач
-│   └── ingest.py        # Загрузка в ChromaDB
+│   └── ingest.py        # Загрузка в Qdrant
 └── ui/
     ├── Dockerfile
     └── app.py           # Gradio UI
@@ -263,7 +263,7 @@ services:
 |---|---|
 | Качество Lua-кода (0-50) | `qwen2.5-coder` + RAG по шаблонам + авто-фикс до 3 итераций |
 | Агентность и итерации (0-25) | Intent classifier → clarify loop → fix loop с историей |
-| Локальность и воспроизводимость (0-25) | Всё в Docker, Ollama локально, ChromaDB локально, нет внешних API |
+| Локальность и воспроизводимость (0-25) | Всё в Docker, Ollama локально, Qdrant локально, нет внешних API |
 
 Существующий репозиторий [1](#0-0)  содержит паттерны tool-calling loop и трассировки, которые можно переиспользовать для агентского цикла. Паттерн `_run_tool_calling_loop` и декораторы трассировки из `agent.py` хорошо ложатся на предложенный `agent/agent.py`. [2](#0-1)
 

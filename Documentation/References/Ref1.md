@@ -40,7 +40,7 @@ graph TB
         UI["Web UI Container\nStreamlit / Gradio\nPort 8501"]
         API["API Gateway Container\nFastAPI\nPort 8080\nOpenAPI-совместимый"]
         Agent["Agent Orchestrator Container\nPython + LangGraph\nАгентная сеть"]
-        VectorDB["Knowledge Base Container\nChromaDB\nLua-шаблоны + примеры"]
+        VectorDB["Knowledge Base Container\nQdrant\nLua-шаблоны + примеры"]
         OllamaC["Ollama Container\nqwen2.5-coder:7b-q4_K_M\nPort 11434\nGPU passthrough"]
     end
 
@@ -62,7 +62,7 @@ graph TB
     subgraph "Agent Orchestrator (LangGraph State Machine)"
         Router["Intent Router\nОпределяет тип задачи\nи нужны ли уточнения"]
         Clarifier["Clarification Agent\nЗадаёт уточняющие вопросы\nесли задача неоднозначна"]
-        Retriever["RAG Retriever\nИщет релевантные Lua-шаблоны\nв ChromaDB"]
+        Retriever["RAG Retriever\nИщет релевантные Lua-шаблоны\nв Qdrant"]
         Generator["Code Generator Agent\nSystem prompt: Lua expert\nFew-shot из RAG"]
         Validator["Validation Agent\n1. luac -p (синтаксис)\n2. luacheck (статика)\n3. LLM self-check"]
         Refiner["Refinement Agent\nИсправляет ошибки\nпо фидбеку валидатора"]
@@ -104,7 +104,7 @@ lua-agent/
 │   │   ├── validator.py     # Validation Agent
 │   │   └── refiner.py       # Refinement Agent
 │   ├── rag/
-│   │   ├── store.py         # ChromaDB client
+│   │   ├── store.py         # Qdrant client
 │   │   └── ingest.py        # Загрузка шаблонов из /knowledge
 │   ├── prompts/
 │   │   ├── system_lua.txt   # System prompt для генерации
@@ -150,7 +150,7 @@ stateDiagram-v2
 
 ### 2. RAG для Lua-шаблонов
 
-Шаблоны из `LocalScript.pdf` индексируются в ChromaDB при старте. При генерации — top-3 релевантных примера добавляются в few-shot контекст. Это критично для качества при малом `num_predict=256`.
+Шаблоны из `LocalScript.pdf` индексируются в Qdrant при старте. При генерации — top-3 релевантных примера добавляются в few-shot контекст. Это критично для качества при малом `num_predict=256`.
 
 ### 3. System prompt (ключевой для качества)
 
@@ -174,7 +174,7 @@ Task: {user_request}
 docker compose up --build
 ```
 
-`docker-compose.yml` поднимает: Ollama (с `ollama pull qwen2.5-coder:7b-instruct-q4_K_M`), FastAPI-агент, ChromaDB, Streamlit UI.
+`docker-compose.yml` поднимает: Ollama (с `ollama pull qwen2.5-coder:7b-instruct-q4_K_M`), FastAPI-агент, Qdrant, Streamlit UI.
 
 ---
 
@@ -184,4 +184,4 @@ docker compose up --build
 |---|---|
 | Качество Lua-кода (50 б.) | qwen2.5-coder + RAG few-shot + 3 итерации валидации |
 | Агентность (25 б.) | LangGraph: clarifier → generator → validator → refiner |
-| Локальность (25 б.) | Ollama + ChromaDB + luac — всё в Docker, нет внешних вызовов |
+| Локальность (25 б.) | Ollama + Qdrant + luac — всё в Docker, нет внешних вызовов |

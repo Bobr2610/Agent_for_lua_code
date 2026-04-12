@@ -13,8 +13,8 @@
 - Локальный вызов Ollama (`/api/generate`)
 - Валидация через `luac -p` и `luacheck` (если установлены)
 - Локальные Lua-шаблоны в `kb/templates`
-- Гибридный retriever: lexical + spaCy + BGE embeddings + BGE reranker (CPU-first, fallback-safe)
-- Qdrant-поддержка для плотного поиска по file-first индексу кодовой базы
+- Гибридный retriever: lexical + spaCy + BGE-light embeddings + graph boost (NetworkX)
+- Qdrant-поддержка для cosine-векторного поиска по file-first индексу кодовой базы
 
 ## Структура
 
@@ -50,12 +50,15 @@ Retriever не захардкожен: все ключевые параметр�
 
 - `RETRIEVER_CPU_ONLY=true` — форсирует запуск моделей на CPU
 - `RETRIEVER_USE_SPACY=true` — включает лемматизацию spaCy
-- `RETRIEVER_USE_EMBEDDINGS=true` — включает BGE эмбеддер
+- `RETRIEVER_USE_EMBEDDINGS=true` — включает BGE-light эмбеддер
 - `RETRIEVER_USE_RERANKER=true` — включает BGE reranker
 - `RETRIEVER_SPACY_MODEL=<название spaCy модели>`
 - `RETRIEVER_SPACY_FALLBACK_MODELS=model1,model2`
 - `RETRIEVER_EMBEDDING_MODEL=<HF model id>`
 - `RETRIEVER_RERANKER_MODEL=<HF model id>`
+- `RETRIEVER_ENABLE_CODE_GRAPH=true` — включает граф кодовой базы (NetworkX)
+- `RETRIEVER_GRAPH_WEIGHT=0.15` — вклад графового сигнала в итоговый скор
+- `RETRIEVER_GRAPH_MAX_HOPS=2` — глубина графового распространения релевантности
 - `RETRIEVER_SYNONYMS_PATH=kb/retriever/synonyms.json`
 - `RETRIEVER_IGNORE_DIRS_PATH=kb/retriever/ignore_dirs.txt`
 
@@ -78,7 +81,7 @@ Retriever индексирует проект по файлам и чанкам 
 - размер чанка: `RETRIEVER_INDEX_CHUNK_LINES`
 - перекрытие чанков: `RETRIEVER_INDEX_CHUNK_OVERLAP_LINES`
 
-Индексация и upsert в Qdrant выполняются лениво при первом retrieval-запросе.
+Индексация и upsert в Qdrant выполняются лениво при первом retrieval-запросе. Отдельный шаг `python -m kb.ingest` формирует embeddings + артефакт графа кодовой базы.
 
 ## Qdrant режим retriever
 
@@ -143,6 +146,25 @@ curl -N -X POST http://localhost:8080/generate/stream \
 
 - `CONTEXT_COMPACT_MAX_CHARS` — порог длины истории для сжатия (по умолчанию `7000`)
 - `CONTEXT_COMPACT_KEEP_RECENT` — сколько последних сообщений оставлять без сжатия (по умолчанию `4`)
+
+## Persistent Memory (MemLayer, NO Hardcode)
+
+Интеграция памяти вынесена в отдельный слой `agent/components/memory_layer.py`.
+Провайдер, модель и хранилище задаются только через `.env`, без хардкода в коде.
+
+- `MEMORY_ENABLED` — включить/выключить memory слой (`true/false`)
+- `MEMORY_PROVIDER` — провайдер MemLayer: `openai`, `claude`, `gemini`, `ollama`, `lmstudio`
+- `MEMORY_MODEL` — модель провайдера (например `gpt-4.1-mini`)
+- `MEMORY_STORAGE_PATH` — путь для персистентного хранилища памяти
+- `MEMORY_USER_ID_PREFIX` — префикс user id для изоляции сессий
+- `MEMORY_OPERATION_MODE` — режим MemLayer: `local`, `online`, `lightweight`
+- `MEMORY_PROVIDER_HOST` — host для локальных провайдеров (`ollama`/`lmstudio`)
+
+Как это работает:
+
+1. Перед генерацией оркестратор запрашивает релевантный memory-контекст по `session_id`.
+2. Memory-контекст добавляется в prompt генерации.
+3. После ответа агент сохраняет результат шага в persistent memory.
 
 ## Тесты
 

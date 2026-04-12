@@ -8,6 +8,7 @@ from agent.components.context_compactor import ContextCompactor
 from agent.components.code_generator import CodeGenerator
 from agent.components.intent_analyzer import IntentAndAmbiguityAnalyzer
 from agent.components.lowcode_contract import LowCodeContract
+from agent.components.memory_layer import MemoryLayer
 from agent.components.permission_manager import PermissionManager
 from agent.components.prompt_builder import PromptBuilder
 from agent.components.refinement_engine import RefinementEngine
@@ -37,6 +38,7 @@ class AgentOrchestrator:
         self.refiner = RefinementEngine(self.generator, self.prompt_builder)
         self.response_formatter = ResponseFormatter()
         self.permission = PermissionManager()
+        self.memory = MemoryLayer()
         self.compactor = ContextCompactor(
             max_chars=settings.context_compact_max_chars,
             keep_recent=settings.context_compact_keep_recent,
@@ -159,8 +161,9 @@ class AgentOrchestrator:
         yield self._event("task.started", sid, {"task": "task.explore", "role": "explorer"})
         retrieval = self.subagents.explorer(prompt=clean_prompt, top_k=settings.top_k_examples)
         retriever_config_errors = retrieval["config_errors"]
+        memory_config_errors = self.memory.get_runtime_config_errors()
         agent_config_errors = settings.get_runtime_config_errors()
-        runtime_config_errors = agent_config_errors + retriever_config_errors
+        runtime_config_errors = agent_config_errors + retriever_config_errors + memory_config_errors
         examples = retrieval["examples"]
         retrieval_top_scores = retrieval["scores"]
         yield self._event(
@@ -168,6 +171,9 @@ class AgentOrchestrator:
             sid,
             {"task": "task.explore", "role": "explorer", "hits": len(retrieval_top_scores)},
         )
+
+        memory_hints = self.memory.retrieve(session_id=sid, prompt=clean_prompt, max_items=3)
+        yield self._event("memory.retrieved", sid, {"items": len(memory_hints)})
 
         permission_state = self._check_permission(
             sid=sid,
@@ -199,6 +205,7 @@ class AgentOrchestrator:
             language=language,
             examples=examples,
             answers=session.answers,
+            memory_hints=memory_hints,
         )
         best_code = generation_data["code"]
         key_name = generation_data.get("key_name")
@@ -296,7 +303,7 @@ class AgentOrchestrator:
         if status != "ok":
             logger.error(f"[VALIDATE] Final validation status: {status}. Errors: {errors}")
         else:
-            logger.success(f"[VALIDATE] Valid code generated. Status: {status}")
+            logger.info(f"[VALIDATE] Valid code generated. Status: {status}")
             
         # Save to session
         if hasattr(session, 'generated_code'):
@@ -305,6 +312,12 @@ class AgentOrchestrator:
         self.sessions.save(sid)
 
         final_payload = self.lowcode_contract.build_lowcode_json_string(best_code, key_name)
+        self.memory.remember_turn(
+            session_id=sid,
+            user_prompt=clean_prompt,
+            generated_code=final_payload,
+            status=status,
+        )
         response = self.response_formatter.format(
             session_id=sid,
             code=final_payload,

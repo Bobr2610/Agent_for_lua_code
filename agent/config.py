@@ -29,6 +29,19 @@ class Settings:
         self.ollama_retryable_status_codes = self._require_int_list("OLLAMA_RETRYABLE_STATUS_CODES")
         self.context_compact_max_chars = self._read_optional_int("CONTEXT_COMPACT_MAX_CHARS", 7000)
         self.context_compact_keep_recent = self._read_optional_int("CONTEXT_COMPACT_KEEP_RECENT", 4)
+        self.memory_enabled = self._read_optional_bool("MEMORY_ENABLED", False)
+        self.memory_provider = self._read_optional_str("MEMORY_PROVIDER", "")
+        self.memory_model = self._read_optional_str("MEMORY_MODEL", "")
+        self.memory_storage_path = self._read_optional_str("MEMORY_STORAGE_PATH", "./data/memory")
+        self.memory_user_id_prefix = self._read_optional_str("MEMORY_USER_ID_PREFIX", "session")
+        self.memory_operation_mode = self._read_optional_str("MEMORY_OPERATION_MODE", "lightweight")
+        self.memory_provider_host = self._read_optional_str("MEMORY_PROVIDER_HOST", "")
+
+        if self.memory_enabled:
+            if not self.memory_provider:
+                self._errors.append("agent_config: missing required env MEMORY_PROVIDER when MEMORY_ENABLED=true")
+            if not self.memory_model:
+                self._errors.append("agent_config: missing required env MEMORY_MODEL when MEMORY_ENABLED=true")
 
     def get_runtime_config_errors(self) -> list[str]:
         return list(self._errors)
@@ -83,6 +96,25 @@ class Settings:
         except Exception:
             self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
             return fallback
+
+    def _read_optional_bool(self, name: str, fallback: bool) -> bool:
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            return fallback
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        if normalized in {"0", "false", "no", "off"}:
+            return False
+        self._errors.append(f"agent_config: invalid boolean for env {name}: {value!r}")
+        return fallback
+
+    def _read_optional_str(self, name: str, fallback: str) -> str:
+        value = os.getenv(name)
+        if value is None:
+            return fallback
+        stripped = value.strip()
+        return stripped if stripped else fallback
 
 
 settings = Settings()

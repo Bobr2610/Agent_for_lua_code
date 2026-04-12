@@ -35,12 +35,21 @@ class SubagentLayer:
             "config_errors": self.retriever.get_runtime_config_errors(),
         }
 
-    def generator_agent(self, *, prompt: str, language: str, examples: list[str], answers: dict[str, str]) -> dict:
+    def generator_agent(
+        self,
+        *,
+        prompt: str,
+        language: str,
+        examples: list[str],
+        answers: dict[str, str],
+        memory_hints: list[str],
+    ) -> dict:
         gen_prompt = self.prompt_builder.build_generation_prompt(
             user_prompt=prompt,
             language=language,
             examples=examples,
             answers=answers,
+            memory_hints=memory_hints,
         )
         generation = self.generator.generate_with_meta(gen_prompt)
         code, key_name = self.contract.extract_lua_code(generation.get("text", ""))

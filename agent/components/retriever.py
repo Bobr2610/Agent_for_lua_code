@@ -16,7 +16,7 @@ class Retriever:
         self.config_errors: list[str] = []
 
         templates_dir = self._read_env_str("RETRIEVER_TEMPLATES_DIR")
-        self.templates_dir = self._resolve_path(templates_dir, self.project_root, self.project_root / "kb" / "templates") if templates_dir else None
+        self.templates_dir = self._resolve_path(templates_dir, self.project_root, self.project_root / "kb" / "templates")
 
         index_root = self._read_env_str("RETRIEVER_INDEX_ROOT")
         if not index_root:
@@ -36,7 +36,7 @@ class Retriever:
 
         ext_list = self._read_env_str("RETRIEVER_INDEX_EXTENSIONS")
         if not ext_list:
-            self.config_errors.append("retriever_config: missing required env RETRIEVER_INDEX_EXTENSIONS")
+            ext_list = ".lua,.py,.md,.txt,.yml,.yaml"
         self.index_extensions = {
             ext.strip().lower() if ext.strip().startswith(".") else f".{ext.strip().lower()}"
             for ext in ext_list.split(",")
@@ -52,6 +52,9 @@ class Retriever:
         self.use_spacy = self._env_bool("RETRIEVER_USE_SPACY", True)
         self.use_embeddings = self._env_bool("RETRIEVER_USE_EMBEDDINGS", False)
         self.use_reranker = self._env_bool("RETRIEVER_USE_RERANKER", False)
+        self.enable_code_graph = self._env_bool("RETRIEVER_ENABLE_CODE_GRAPH", True)
+        self.graph_weight = self._read_env_float_optional("RETRIEVER_GRAPH_WEIGHT", 0.15)
+        self.graph_max_hops = self._read_env_int_optional("RETRIEVER_GRAPH_MAX_HOPS", 2)
 
         self.enable_qdrant = self._env_bool("RETRIEVER_ENABLE_QDRANT", False)
         self.qdrant_url = self._read_env_str("RETRIEVER_QDRANT_URL")
@@ -98,6 +101,11 @@ class Retriever:
         self._qdrant_collection_ready = False
         self._qdrant_sync_fingerprint = ""
 
+        self._networkx: Any = None
+        self._networkx_failed = False
+        self._code_graph: Any = None
+        self._code_graph_cache_key = ""
+
         self._doc_embedding_cache: dict[str, list[float]] = {}
         self._docs_cache: list[dict[str, Any]] = []
         self._docs_cache_key = ""
@@ -123,6 +131,7 @@ class Retriever:
                     "text": doc["text"],
                     "lexical": self._score_doc(doc["stem"], doc["text"], terms),
                     "embedding": 0.0,
+                    "graph": 0.0,
                     "rerank": 0.0,
                     "score": 0.0,
                 }
@@ -130,6 +139,7 @@ class Retriever:
 
         self._apply_embedding_scores(prompt, scored_docs)
         self._apply_combined_scores(scored_docs)
+        self._apply_graph_scores(scored_docs)
 
         scored_docs.sort(key=lambda item: item["score"], reverse=True)
         candidate_count = min(len(scored_docs), max(k, self.preselect_candidates))
@@ -174,10 +184,90 @@ class Retriever:
         docs.extend(self._load_template_docs())
         docs.extend(self._load_file_first_docs())
 
+        self._build_code_graph(docs, cache_key)
+
         self._docs_cache = docs
         self._docs_cache_key = cache_key
         self._docs_cache_at = time.time()
         return docs
+
+    def _build_code_graph(self, docs: list[dict[str, Any]], cache_key: str) -> None:
+        if not self.enable_code_graph:
+            self._code_graph = None
+            self._code_graph_cache_key = ""
+            return
+
+        if self._code_graph is not None and self._code_graph_cache_key == cache_key:
+            return
+
+        networkx = self._get_networkx()
+        if networkx is None:
+            self._code_graph = None
+            self._code_graph_cache_key = ""
+            return
+
+        graph = networkx.Graph()
+        stem_index: dict[str, set[str]] = {}
+        basename_index: dict[str, set[str]] = {}
+        file_chunks: dict[str, list[tuple[int, str]]] = {}
+
+        for doc in docs:
+            doc_id = str(doc["id"])
+            doc_name = str(doc["name"])
+            stem = str(doc["stem"]).lower()
+            graph.add_node(doc_id)
+
+            if stem:
+                stem_index.setdefault(stem, set()).add(doc_id)
+
+            basename = Path(doc_name.split("#", 1)[0]).name.lower()
+            if basename:
+                basename_index.setdefault(basename, set()).add(doc_id)
+
+            if doc_id.startswith("file:"):
+                parts = doc_id.split(":")
+                if len(parts) >= 3:
+                    rel_name = parts[1]
+                    try:
+                        line_no = int(parts[2])
+                    except Exception:
+                        line_no = 1
+                    file_chunks.setdefault(rel_name, []).append((line_no, doc_id))
+
+        for chunks in file_chunks.values():
+            chunks.sort(key=lambda item: item[0])
+            for idx in range(len(chunks) - 1):
+                graph.add_edge(chunks[idx][1], chunks[idx + 1][1])
+
+        for ids in stem_index.values():
+            if len(ids) < 2:
+                continue
+            id_list = list(ids)
+            for idx in range(len(id_list) - 1):
+                graph.add_edge(id_list[idx], id_list[idx + 1])
+
+        token_index: dict[str, set[str]] = {}
+        for token, ids in stem_index.items():
+            if len(token) >= 3:
+                token_index[token] = ids
+        for token, ids in basename_index.items():
+            for tok in self._tokenize(token.replace(".", " ").replace("_", " ")):
+                if len(tok) >= 3:
+                    token_index.setdefault(tok, set()).update(ids)
+
+        for doc in docs:
+            doc_id = str(doc["id"])
+            doc_tokens = self._tokenize(str(doc["text"]))
+            for tok in doc_tokens:
+                linked_ids = token_index.get(tok)
+                if not linked_ids:
+                    continue
+                for linked_id in linked_ids:
+                    if linked_id != doc_id:
+                        graph.add_edge(doc_id, linked_id)
+
+        self._code_graph = graph
+        self._code_graph_cache_key = cache_key
 
     def _load_template_docs(self) -> list[dict[str, Any]]:
         docs: list[dict[str, Any]] = []
@@ -441,6 +531,45 @@ class Retriever:
             emb = max(0.0, float(item.get("embedding", 0.0)))
             item["score"] = self.lexical_weight * lexical_norm + self.embedding_weight * emb if self.use_embeddings else lexical_norm
 
+    def _apply_graph_scores(self, scored_docs: list[dict[str, Any]]) -> None:
+        if not scored_docs or not self.enable_code_graph or self.graph_weight <= 0:
+            return
+        if self._code_graph is None:
+            return
+
+        graph = self._code_graph
+        networkx = self._get_networkx()
+        if networkx is None:
+            return
+        max_hops = max(1, self.graph_max_hops)
+
+        seeds = sorted(scored_docs, key=lambda item: float(item.get("score", 0.0)), reverse=True)[:5]
+        if not seeds:
+            return
+
+        raw_scores: dict[str, float] = {str(item["id"]): 0.0 for item in scored_docs}
+        for seed in seeds:
+            seed_id = str(seed["id"])
+            seed_score = max(0.0, float(seed.get("score", 0.0)))
+            if seed_score <= 0:
+                continue
+            try:
+                path_lengths = networkx.single_source_shortest_path_length(graph, seed_id, cutoff=max_hops)
+            except Exception:
+                continue
+            for node_id, dist in path_lengths.items():
+                if node_id not in raw_scores:
+                    continue
+                raw_scores[node_id] += seed_score / (1.0 + float(dist))
+
+        max_graph = max(raw_scores.values()) if raw_scores else 0.0
+        for item in scored_docs:
+            doc_id = str(item["id"])
+            graph_score = (raw_scores.get(doc_id, 0.0) / max_graph) if max_graph > 0 else 0.0
+            item["graph"] = graph_score
+            base = float(item.get("score", 0.0))
+            item["score"] = (1.0 - self.graph_weight) * base + self.graph_weight * graph_score
+
     def _apply_rerank_scores(self, prompt: str, candidates: list[dict[str, Any]]) -> None:
         if not candidates or not self.use_reranker:
             return
@@ -589,6 +718,19 @@ class Retriever:
             self._reranker = None
             return None
 
+    def _get_networkx(self) -> Any | None:
+        if self._networkx_failed:
+            return None
+        if self._networkx is not None:
+            return self._networkx
+        try:
+            self._networkx = importlib.import_module("networkx")
+            return self._networkx
+        except Exception:
+            self._networkx_failed = True
+            self._networkx = None
+            return None
+
     @staticmethod
     def _encode_text(embedder: Any, text: str) -> list[float]:
         try:
@@ -643,6 +785,26 @@ class Retriever:
             return float(raw.strip())
         except Exception:
             self.config_errors.append(f"retriever_config: invalid value for env {name}: {raw!r}")
+            return fallback
+
+    @staticmethod
+    def _read_env_int_optional(name: str, fallback: int) -> int:
+        raw = os.getenv(name)
+        if raw is None or not raw.strip():
+            return fallback
+        try:
+            return int(raw.strip())
+        except Exception:
+            return fallback
+
+    @staticmethod
+    def _read_env_float_optional(name: str, fallback: float) -> float:
+        raw = os.getenv(name)
+        if raw is None or not raw.strip():
+            return fallback
+        try:
+            return float(raw.strip())
+        except Exception:
             return fallback
 
     def _expand_terms(self, terms: set[str]) -> set[str]:
