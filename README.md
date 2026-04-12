@@ -61,29 +61,34 @@ Retriever не захардкожен: все ключевые параметр�
 
 Если модели spaCy/BGE не установлены или не загрузились, retriever автоматически переключается на lexical fallback и продолжает работу без падения сервиса.
 
-## Запуск через Docker: 2 режима
+## Запуск через Docker
 
-### 1) Только API (внешний AI API)
+### Профили запуска
 
-Используйте этот режим, если LLM уже доступна по сети (например, через Tailscale):
+| Профиль | Описание | Команда |
+|---------|----------|---------|
+| `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
+| `api` | Только API сервис | `docker compose up -d` |
+| `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
+| `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
+
+### Быстрый старт
 
 ```bash
-$env:ENV_FILE=".env.external"; docker compose up --build -d api
+# Windows
+run.bat full     # Полный стек
+run.bat ollama   # Только модель
+
+# Linux/Mac
+./run.sh full    # Полный стек
+./run.sh ollama  # Только модель
 ```
 
-Готовый файл для этого режима: `.env.external`.
+### Сервисы
 
-### 2) Полный локальный стек (API + Ollama + Qdrant)
-
-```bash
-$env:ENV_FILE=".env.local-ai"; docker compose --profile local-ai up --build -d
-```
-
-Это поднимет `api`, `ollama` и `qdrant` (порт `6333`).
-
-Готовый файл для этого режима: `.env.local-ai`.
-
-По умолчанию `ollama` и `qdrant` находятся в профиле `local-ai`, поэтому обычный запуск без профиля стартует только API.
+- **API**: `http://localhost:8080`
+- **Ollama**: `http://localhost:11434`
+- **Qdrant**: `http://localhost:6333`
 
 ## File-first индексация кодовой базы
 

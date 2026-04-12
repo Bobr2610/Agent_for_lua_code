@@ -1,0 +1,12 @@
+{
+  "последний": ["last", "latest", "tail"],
+  "email": ["emails", "mail"],
+  "счетчик": ["counter", "count", "try_count_n", "попыток", "attempt"],
+  "очисти": ["cleanup", "remove", "filter", "очистка"],
+  "время": ["time", "datum", "iso", "unix", "timestamp"],
+  "iso": ["iso8601", "time", "datum"],
+  "unix": ["epoch", "timestamp", "recalltime"],
+  "массив": ["array", "items", "list"],
+  "фильтрация": ["filter", "discount", "markdown"],
+  "квадрат": ["square", "squared", "pow"]
+}

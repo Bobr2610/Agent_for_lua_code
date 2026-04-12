@@ -87,25 +87,31 @@ flowchart TB
 - валидирует входные данные;
 - управляет сессией.
 
-2. `agent` (Python orchestrator):
+2. `agent` (Python orchestrator в `agent/core/`):
 - логика агентного цикла;
-- роутинг между этапами Clarify → Retrieve → Generate → Validate → Refine.
+- роутинг между этапами Clarify → Retrieve → Generate → Validate → Refine;
+- все компоненты агента теперь в `agent/core/` (следует паттерну cmw-rag).
 
-3. `ollama`:
+3. `rag_engine` (RAG engine):
+- retrieval для поиска шаблонов;
+- LLM менеджер;
+- инструменты валидации и оценки.
+
+4. `ollama`:
 - локальная LLM;
 - работает на GPU;
 - без внешних API.
 
-4. `validator`:
+5. `validator`:
 - синтаксическая проверка (`luac -p`);
 - статический анализ (`luacheck`, если включен);
 - форматированный ответ об ошибках.
 
-5. `kb` (локальный retrieval):
+6. `kb` (локальный retrieval):
 - набор шаблонов и типовых задач Lua;
 - локальный индекс (например, Chroma/FAISS).
 
-6. `ui` (опционально):
+7. `ui` (опционально):
 - демо-интерфейс для питча;
 - может работать поверх того же API.
 
@@ -128,6 +134,8 @@ docker compose up --build
 ---
 
 ## 5. C4 Level 3 — Components (внутри Agent Container)
+
+> **Важно**: Все компоненты агента теперь находятся в `agent/core/` — это следует паттерну cmw-rag. Ранее был `rag_engine/agent/` который дублировал `agent/components/`, теперь архитектура упрощена.
 
 ### Основные компоненты
 
@@ -192,10 +200,10 @@ flowchart TB
 
 ## 6. C4 Level 4 — Code/Module Design
 
-Рекомендуемая структура проекта:
+Структура проекта (следует паттерну cmw-rag):
 
 ```text
-localscript-agent/
+mts-true-tech/
   docker-compose.yml
   README.md
   .env.example
@@ -204,24 +212,42 @@ localscript-agent/
     schemas.py
     routes_generate.py
   agent/
-    orchestrator.py
-    session_store.py
-    components/
-      request_normalizer.py
-      intent_analyzer.py
-      lowcode_contract.py
-      lowcode_policy.py
-      clarification_manager.py
-      retriever.py
-      prompt_builder.py
-      code_generator.py
-      validation_orchestrator.py
-      refinement_engine.py
-      response_formatter.py
-    prompts/
-      system_lua_ru_en.txt
-      clarify.txt
-      refine_from_errors.txt
+    __init__.py
+    core/
+      orchestrator.py
+      session_store.py
+      config.py
+      components/
+        request_normalizer.py
+        intent_analyzer.py
+        lowcode_contract.py
+        lowcode_policy.py
+        clarification_manager.py
+        retriever.py
+        prompt_builder.py
+        code_generator.py
+        validation_orchestrator.py
+        refinement_engine.py
+        response_formatter.py
+        context_compactor.py
+        permission_manager.py
+        subagent_layer.py
+      prompts/
+        system_lua_ru_en.txt
+        clarify.txt
+        refine_from_errors.txt
+  rag_engine/
+    api/
+    config/
+    kb/
+    llm/
+    retrieval/
+    storage/
+    tests/
+    tools/
+    ui/
+    utils/
+    validator/
   validator/
     validator_service.py
     runners/

@@ -1,0 +1,7 @@
+# Directory names to skip during file-first indexing
+.git
+.venv
+__pycache__
+.pytest_cache
+.mypy_cache
+node_modules
