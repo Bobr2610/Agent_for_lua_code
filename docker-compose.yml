@@ -3,18 +3,16 @@ services:
     build: .
     container_name: localscript-api
     env_file:
-      - .env
+      - ${ENV_FILE:-.env}
     ports:
       - "8080:8080"
     networks:
       - internal_net
-    depends_on:
-      - ollama
-      - qdrant
 
   ollama:
     image: ollama/ollama:latest
     container_name: localscript-ollama
+    profiles: ["local-ai"]
     networks:
       - internal_net
     environment:
@@ -33,6 +31,7 @@ services:
   qdrant:
     image: qdrant/qdrant:v1.14.1
     container_name: localscript-qdrant
+    profiles: ["local-ai"]
     ports:
       - "6333:6333"
       - "6334:6334"

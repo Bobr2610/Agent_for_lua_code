@@ -61,13 +61,27 @@ Retriever не захардкожен: все ключевые параметр�
 
 Если модели spaCy/BGE не установлены или не загрузились, retriever автоматически переключается на lexical fallback и продолжает работу без падения сервиса.
 
-## Однострочный запуск через Docker
+## Запуск через Docker: 2 режима
+
+### 1) Только API (внешний AI API)
+
+Используйте этот режим, если LLM уже доступна по сети (например, через Tailscale):
 
 ```bash
-docker compose up --build
+docker compose up --build -d api
+```
+
+Важно: в `.env` должен быть корректный `OLLAMA_BASE_URL` (например, `http://100.116.93.31:11434`).
+
+### 2) Полный локальный стек (API + Ollama + Qdrant)
+
+```bash
+docker compose --profile local-ai up --build -d
 ```
 
 Это поднимет `api`, `ollama` и `qdrant` (порт `6333`).
+
+По умолчанию `ollama` и `qdrant` находятся в профиле `local-ai`, поэтому обычный запуск без профиля стартует только API.
 
 ## File-first индексация кодовой базы
 
