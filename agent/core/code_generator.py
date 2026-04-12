@@ -3,7 +3,7 @@ import time
 
 import httpx
 
-from agent.config import settings
+from agent.core.config import settings
 
 
 class CodeGenerator:

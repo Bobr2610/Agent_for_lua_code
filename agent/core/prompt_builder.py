@@ -3,7 +3,7 @@ from pathlib import Path
 
 class PromptBuilder:
     def __init__(self) -> None:
-        prompts_dir = Path(__file__).resolve().parents[1] / "prompts"
+        prompts_dir = Path(__file__).resolve().parent / "prompts"
         self.system_prompt = (prompts_dir / "system_lua_ru_en.txt").read_text(encoding="utf-8")
         self.refine_prompt = (prompts_dir / "refine_from_errors.txt").read_text(encoding="utf-8")
 

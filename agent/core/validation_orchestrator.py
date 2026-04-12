@@ -1,5 +1,5 @@
 from validator.validator_service import ValidatorService
-from agent.components.lowcode_policy import LowCodePolicy
+from agent.core.lowcode_policy import LowCodePolicy
 
 
 class ValidationOrchestrator:

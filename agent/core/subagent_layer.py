@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from agent.components.code_generator import CodeGenerator
-from agent.components.lowcode_contract import LowCodeContract
-from agent.components.prompt_builder import PromptBuilder
-from agent.components.retriever import Retriever
-from agent.components.validation_orchestrator import ValidationOrchestrator
+from agent.core.code_generator import CodeGenerator
+from agent.core.lowcode_contract import LowCodeContract
+from agent.core.prompt_builder import PromptBuilder
+from agent.core.retriever import Retriever
+from agent.core.validation_orchestrator import ValidationOrchestrator
 
 
 class SubagentLayer:

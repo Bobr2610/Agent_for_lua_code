@@ -1,5 +1,5 @@
-from agent.components.code_generator import CodeGenerator
-from agent.components.prompt_builder import PromptBuilder
+from agent.core.code_generator import CodeGenerator
+from agent.core.prompt_builder import PromptBuilder
 
 
 class RefinementEngine:

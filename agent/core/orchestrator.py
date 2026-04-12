@@ -3,21 +3,21 @@ import logging
 import time
 from collections.abc import Iterator
 
-from agent.components.clarification_manager import ClarificationManager
-from agent.components.context_compactor import ContextCompactor
-from agent.components.code_generator import CodeGenerator
-from agent.components.intent_analyzer import IntentAndAmbiguityAnalyzer
-from agent.components.lowcode_contract import LowCodeContract
-from agent.components.permission_manager import PermissionManager
-from agent.components.prompt_builder import PromptBuilder
-from agent.components.refinement_engine import RefinementEngine
-from agent.components.request_normalizer import RequestNormalizer
-from agent.components.response_formatter import ResponseFormatter
-from agent.components.retriever import Retriever
-from agent.components.subagent_layer import SubagentLayer
-from agent.components.validation_orchestrator import ValidationOrchestrator
-from agent.config import settings
-from agent.session_store import SessionStore
+from agent.core.clarification_manager import ClarificationManager
+from agent.core.context_compactor import ContextCompactor
+from agent.core.code_generator import CodeGenerator
+from agent.core.intent_analyzer import IntentAndAmbiguityAnalyzer
+from agent.core.lowcode_contract import LowCodeContract
+from agent.core.permission_manager import PermissionManager
+from agent.core.prompt_builder import PromptBuilder
+from agent.core.refinement_engine import RefinementEngine
+from agent.core.request_normalizer import RequestNormalizer
+from agent.core.response_formatter import ResponseFormatter
+from agent.core.retriever import Retriever
+from agent.core.subagent_layer import SubagentLayer
+from agent.core.validation_orchestrator import ValidationOrchestrator
+from agent.core.config import settings
+from agent.core.session_store import SessionStore
 
 
 logger = logging.getLogger(__name__)

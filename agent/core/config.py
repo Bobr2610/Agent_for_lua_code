@@ -29,6 +29,8 @@ class Settings:
         self.ollama_retryable_status_codes = self._require_int_list("OLLAMA_RETRYABLE_STATUS_CODES")
         self.context_compact_max_chars = self._read_optional_int("CONTEXT_COMPACT_MAX_CHARS", 7000)
         self.context_compact_keep_recent = self._read_optional_int("CONTEXT_COMPACT_KEEP_RECENT", 4)
+        self.openai_api_key = os.getenv("OPENAI_API_KEY", "")
+        self.openai_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
     def get_runtime_config_errors(self) -> list[str]:
         return list(self._errors)
@@ -44,7 +46,15 @@ class Settings:
         return self._require_typed(name, int, 0)
 
     def _require_float(self, name: str) -> float:
-        return self._require_typed(name, float, 0.0)
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            self._errors.append(f"agent_config: missing required env {name}")
+            return 0.0
+        try:
+            return float(value.strip())
+        except Exception:
+            self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
+            return 0.0
 
     def _require_int_list(self, name: str) -> list[int]:
         value = os.getenv(name)

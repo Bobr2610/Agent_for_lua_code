@@ -68,18 +68,20 @@ Retriever не захардкожен: все ключевые параметр�
 Используйте этот режим, если LLM уже доступна по сети (например, через Tailscale):
 
 ```bash
-docker compose up --build -d api
+$env:ENV_FILE=".env.external"; docker compose up --build -d api
 ```
 
-Важно: в `.env` должен быть корректный `OLLAMA_BASE_URL` (например, `http://100.116.93.31:11434`).
+Готовый файл для этого режима: `.env.external`.
 
 ### 2) Полный локальный стек (API + Ollama + Qdrant)
 
 ```bash
-docker compose --profile local-ai up --build -d
+$env:ENV_FILE=".env.local-ai"; docker compose --profile local-ai up --build -d
 ```
 
 Это поднимет `api`, `ollama` и `qdrant` (порт `6333`).
+
+Готовый файл для этого режима: `.env.local-ai`.
 
 По умолчанию `ollama` и `qdrant` находятся в профиле `local-ai`, поэтому обычный запуск без профиля стартует только API.
 

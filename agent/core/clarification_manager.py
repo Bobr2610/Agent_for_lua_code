@@ -1,4 +1,4 @@
-from agent.session_store import SessionState
+from agent.core.session_store import SessionState
 
 
 class ClarificationManager:
