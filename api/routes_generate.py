@@ -1,54 +1,76 @@
 import time
 import threading
-import pynvml
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 import json
 
 from agent.core.orchestrator import AgentOrchestrator
-from api.schemas import GenerateRequest, GenerateResponse, GenerationMeta, RetrievalScore, RuntimeMeta, ValidationResult
+from api.schemas import (
+    GenerateRequest,
+    GenerateResponse,
+    GenerationMeta,
+    Metrics,
+    RetrievalScore,
+    RuntimeMeta,
+    ValidationResult,
+)
 
 router = APIRouter()
 orchestrator = AgentOrchestrator()
+
+PYNVML_AVAILABLE = False
+_pynvml = None
+try:
+    import pynvml
+    PYNVML_AVAILABLE = True
+    _pynvml = pynvml
+except ImportError:
+    pass
+
 
 class GPUMonitor:
     def __init__(self):
         self.peak_vram_mb = 0.0
         self.running = False
-        try:
-            pynvml.nvmlInit()
-            self.device_count = pynvml.nvmlDeviceGetCount()
-        except:
-            self.device_count = 0
+        self.device_count = 0
+        if PYNVML_AVAILABLE:
+            try:
+                _pynvml.nvmlInit()
+                self.device_count = _pynvml.nvmlDeviceGetCount()
+            except Exception:
+                pass
 
     def start(self):
         self.peak_vram_mb = 0.0
         if self.device_count == 0:
             return
         self.running = True
-        self.thread = threading.Thread(target=self._monitor)
+        self.thread = threading.Thread(target=self._monitor, daemon=True)
         self.thread.start()
 
     def _monitor(self):
         while self.running:
             try:
-                handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-                info = pynvml.nvmlDeviceGetMemoryInfo(handle)
+                handle = _pynvml.nvmlDeviceGetHandleByIndex(0)
+                info = _pynvml.nvmlDeviceGetMemoryInfo(handle)
                 vram_mb = info.used / 1024 / 1024
                 if vram_mb > self.peak_vram_mb:
                     self.peak_vram_mb = vram_mb
-            except Exception as e:
+            except Exception:
                 pass
             time.sleep(0.1)
 
     def stop(self):
         self.running = False
-        if hasattr(self, 'thread') and self.thread.is_alive():
-            self.thread.join()
+        if hasattr(self, "thread") and self.thread.is_alive():
+            self.thread.join(timeout=1)
         return self.peak_vram_mb
+
 
 @router.post("/generate", response_model=GenerateResponse)
 def generate(request: GenerateRequest) -> GenerateResponse:
+    gpu = GPUMonitor()
+    gpu.start()
     try:
         result = orchestrator.run(
             prompt=request.prompt,
@@ -57,6 +79,7 @@ def generate(request: GenerateRequest) -> GenerateResponse:
             permission_replies=request.permission_replies,
         )
     except Exception as err:
+        gpu.stop()
         return GenerateResponse(
             code="",
             status="error",
@@ -81,6 +104,8 @@ def generate(request: GenerateRequest) -> GenerateResponse:
             ),
             validation=ValidationResult(syntax="error", static="error", iterations=0),
         )
+    finally:
+        peak_vram = gpu.stop()
 
     validation_data = result.get("validation", {})
     generation_data = result.get("generation", {})
@@ -100,16 +125,13 @@ def generate(request: GenerateRequest) -> GenerateResponse:
         latency_ms=runtime_data.get("latency_ms", 0),
         refine_stop_reason=runtime_data.get("refine_stop_reason", "none"),
         retrieval_top_scores=[
-            RetrievalScore(
-                name=item.get("name", ""),
-                score=item.get("score", 0.0),
-            )
+            RetrievalScore(name=item.get("name", ""), score=item.get("score", 0.0))
             for item in runtime_data.get("retrieval_top_scores", [])
         ],
         retriever_config_errors=runtime_data.get("retriever_config_errors", []),
         runtime_config_errors=runtime_data.get("runtime_config_errors", []),
     )
-    response = GenerateResponse(
+    return GenerateResponse(
         code=result["code"],
         status=result["status"],
         questions=result.get("questions", []),
@@ -121,9 +143,8 @@ def generate(request: GenerateRequest) -> GenerateResponse:
         generation=generation,
         runtime=runtime,
         validation=validation,
-        metrics=Metrics(p95_latency_ms=runtime.latency_ms, peak_vram_mb=0.0)
+        metrics=Metrics(p95_latency_ms=runtime.latency_ms, peak_vram_mb=peak_vram),
     )
-    return response
 
 
 @router.post("/generate/stream")
