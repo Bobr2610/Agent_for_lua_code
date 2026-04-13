@@ -69,6 +69,7 @@ Retriever не захардкожен: все ключевые параметр�
 |---------|----------|---------|
 | `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
 | `api` | Только API сервис | `docker compose up -d` |
+| `no-ai` | API-only, без локальных Ollama/Qdrant; берет адреса из `.env` | `docker compose -f docker-compose.no-ai.yml up -d` |
 | `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
 | `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
 
@@ -77,10 +78,12 @@ Retriever не захардкожен: все ключевые параметр�
 ```bash
 # Windows
 run.bat full     # Полный стек
+run.bat no-ai    # API без локального ИИ
 run.bat ollama   # Только модель
 
 # Linux/Mac
 ./run.sh full    # Полный стек
+./run.sh no-ai   # API без локального ИИ
 ./run.sh ollama  # Только модель
 ```
 

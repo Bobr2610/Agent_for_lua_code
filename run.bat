@@ -4,6 +4,7 @@ setlocal enabledelayedexpansion
 if "%1"=="" goto help
 if "%1"=="full" goto full
 if "%1"=="api" goto api
+if "%1"=="no-ai" goto no_ai
 if "%1"=="ollama" goto ollama
 if "%1"=="qdrant" goto qdrant
 if "%1"=="stop" goto stop
@@ -19,6 +20,7 @@ echo.
 echo Команды:
 echo   full     - Полный стек: API + Ollama + Qdrant
 echo   api      - Только API сервис
+echo   no-ai    - API сервис без локального Ollama/Qdrant
 echo   ollama   - Только Ollama модель
 echo   qdrant   - Только Qdrant векторная БД
 echo   stop     - Остановить все контейнеры
@@ -41,6 +43,12 @@ goto :eof
     docker compose up -d
     echo.
     echo API запущен: http://localhost:8080
+    goto :eof
+
+:no_ai
+    docker compose -f docker-compose.no-ai.yml up -d
+    echo.
+    echo API запущен без локального ИИ: http://localhost:8080
     goto :eof
 
 :ollama
