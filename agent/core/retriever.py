@@ -27,10 +27,6 @@ class Retriever:
 
         synonyms_path = self._read_env_str("RETRIEVER_SYNONYMS_PATH")
         ignore_dirs_path = self._read_env_str("RETRIEVER_IGNORE_DIRS_PATH")
-        if not synonyms_path:
-            self.config_errors.append("retriever_config: missing required env RETRIEVER_SYNONYMS_PATH")
-        if not ignore_dirs_path:
-            self.config_errors.append("retriever_config: missing required env RETRIEVER_IGNORE_DIRS_PATH")
         self.synonyms = self._load_synonyms(self._resolve_path(synonyms_path, self.project_root, self.project_root / "kb" / "retriever" / "synonyms.json"))
         self.ignore_dirs = self._load_ignore_dirs(self._resolve_path(ignore_dirs_path, self.project_root, self.project_root / "kb" / "retriever" / "ignore_dirs.txt"))
 
