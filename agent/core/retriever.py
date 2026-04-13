@@ -638,7 +638,6 @@ class Retriever:
     def _read_env_int(self, name: str, fallback: int) -> int:
         raw = os.getenv(name)
         if raw is None or not raw.strip():
-            self.config_errors.append(f"retriever_config: missing required env {name}")
             return fallback
         try:
             return int(raw.strip())
@@ -649,7 +648,6 @@ class Retriever:
     def _read_env_float(self, name: str, fallback: float) -> float:
         raw = os.getenv(name)
         if raw is None or not raw.strip():
-            self.config_errors.append(f"retriever_config: missing required env {name}")
             return fallback
         try:
             return float(raw.strip())
