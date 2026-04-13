@@ -212,9 +212,17 @@ def run_ingestion():
         return
 
     embedding_model = os.environ.get("RETRIEVER_EMBEDDING_MODEL", "").strip() or "BAAI/bge-small-en-v1.5"
+    embedding_backend = os.environ.get("RETRIEVER_EMBEDDING_BACKEND", "openvino").strip() or "openvino"
+    use_quantized = _env_bool("RETRIEVER_EMBEDDING_USE_QUANTIZED", True)
     device = "cpu" if _env_bool("RETRIEVER_CPU_ONLY", True) else os.environ.get("RETRIEVER_DEVICE", "cpu")
     logger.info(f"Initializing SentenceTransformer model ({embedding_model}) on {device}...")
-    embedder = SentenceTransformer(embedding_model, device=device)
+    model_kwargs = {}
+    if embedding_backend == "openvino" and use_quantized:
+        model_kwargs = {
+            "backend": "openvino",
+            "model_kwargs": {"file_name": "openvino_model_qint8_quantized.xml"},
+        }
+    embedder = SentenceTransformer(embedding_model, device=device, **model_kwargs)
 
     texts = [item["text"] for item in docs]
     logger.info(f"Embedding {len(texts)} chunks...")
@@ -245,38 +253,50 @@ def run_ingestion():
         logger.warning("Qdrant is enabled but RETRIEVER_QDRANT_URL is empty. Skipping upsert.")
         return
 
-    try:
-        from qdrant_client import QdrantClient, models
-    except Exception as e:
-        logger.error(f"qdrant-client is not available: {e}")
-        return
-
-    logger.info(f"Upserting vectors into Qdrant collection '{qdrant_collection}'...")
-    client = QdrantClient(url=qdrant_url, timeout=qdrant_timeout)
-
     vector_size = len(vectors[0]) if len(vectors) > 0 else 0
     if vector_size <= 0:
         logger.warning("No vectors generated. Skipping Qdrant upsert.")
         return
 
-    if not client.collection_exists(qdrant_collection):
-        client.create_collection(
-            collection_name=qdrant_collection,
-            vectors_config=models.VectorParams(size=vector_size, distance=models.Distance.COSINE),
-        )
+    try:
+        from kb.vector_store.qdrant_client import QdrantStore, QdrantConfig, VectorPoint
+        from qdrant_client import models
+    except Exception as e:
+        logger.error(f"qdrant-client is not available: {e}")
+        return
 
-    points: list[Any] = []
+    config = QdrantConfig(
+        url=qdrant_url,
+        collection=qdrant_collection,
+        timeout_sec=qdrant_timeout,
+        enable=True,
+    )
+    store = QdrantStore(config)
+
+    if not store.connect():
+        logger.error("QdrantStore: failed to connect")
+        return
+
+    if not store.ensure_collection(vector_size):
+        logger.error("QdrantStore: failed to ensure collection")
+        return
+
+    points = []
     for idx, doc in enumerate(docs):
+        point_id = int(md5(str(doc["id"]).encode("utf-8")).hexdigest()[:16], 16)
         points.append(
-            models.PointStruct(
-                id=_stable_point_id(str(doc["id"])),
+            VectorPoint(
+                id=point_id,
                 vector=[float(v) for v in vectors[idx]],
                 payload={"doc_id": doc["id"], "name": doc["name"], "stem": doc["stem"]},
             )
         )
 
-    client.upsert(collection_name=qdrant_collection, points=points, wait=False)
-    logger.info("Ingestion complete: graph + vectors are ready.")
+    logger.info(f"Upserting {len(points)} vectors into Qdrant collection '{qdrant_collection}'...")
+    if store.upsert_batch(points, wait=False):
+        logger.info(f"Ingestion complete: {len(points)} vectors indexed.")
+    else:
+        logger.error("Failed to upsert vectors to Qdrant")
 
 if __name__ == "__main__":
     run_ingestion()

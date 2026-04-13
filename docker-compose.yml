@@ -3,39 +3,48 @@ services:
     build: .
     container_name: localscript-api
     env_file:
-      - .env
+      - ${ENV_FILE:-.env}
     ports:
       - "8080:8080"
-    depends_on:
-      - ollama
-      - qdrant
+    networks:
+      - internal_net
+    profiles:
+      - api
+      - full
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - RETRIEVER_QDRANT_URL=http://qdrant:6333
 
   ollama:
     image: ollama/ollama:latest
     container_name: localscript-ollama
+    profiles:
+      - ollama
+      - full
     networks:
       - internal_net
     environment:
-      - OLLAMA_NUM_CTX=4096
+      - OLLAMA_NUM_CTX=2048
       - OLLAMA_NUM_PREDICT=256
     volumes:
       - ollama_data:/root/.ollama
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
 
   qdrant:
     image: qdrant/qdrant:v1.14.1
     container_name: localscript-qdrant
+    profiles:
+      - qdrant
+      - full
     ports:
       - "6333:6333"
       - "6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks:
+      - internal_net
+
+networks:
+  internal_net:
 
 volumes:
   ollama_data:

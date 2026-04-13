@@ -64,13 +64,37 @@ Retriever не захардкожен: все ключевые параметр�
 
 Если модели spaCy/BGE не установлены или не загрузились, retriever автоматически переключается на lexical fallback и продолжает работу без падения сервиса.
 
-## Однострочный запуск через Docker
+## Запуск через Docker
+
+### Профили запуска
+
+| Профиль | Описание | Команда |
+|---------|----------|---------|
+| `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
+| `api` | Только API сервис | `docker compose up -d` |
+| `no-ai` | API-only, без локальных Ollama/Qdrant; берет адреса из `.env` | `docker compose -f docker-compose.no-ai.yml up -d` |
+| `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
+| `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
+
+### Быстрый старт
 
 ```bash
-docker compose up --build
+# Windows
+run.bat full     # Полный стек
+run.bat no-ai    # API без локального ИИ
+run.bat ollama   # Только модель
+
+# Linux/Mac
+./run.sh full    # Полный стек
+./run.sh no-ai   # API без локального ИИ
+./run.sh ollama  # Только модель
 ```
 
-Это поднимет `api`, `ollama` и `qdrant` (порт `6333`).
+### Сервисы
+
+- **API**: `http://localhost:8080`
+- **Ollama**: `http://localhost:11434`
+- **Qdrant**: `http://localhost:6333`
 
 ## File-first индексация кодовой базы
 
@@ -104,11 +128,37 @@ python tools/retrieval_eval.py
 ## Ollama модель и параметры для демо
 
 ```bash
-ollama pull qwen2.5-coder:7b-instruct-q4_K_M
-ollama run qwen2.5-coder:7b-instruct-q4_K_M --num_ctx 4096 --num_predict 256
+ollama pull qwen2.5-coder:3b-instruct-q4_K_M
 ```
 
-В коде генератора также зафиксированы ограничения `batch=1` и `parallel=1`.
+Рекомендуемые параметры для 8GB VRAM:
+
+```bash
+ollama run qwen2.5-coder:3b-instruct-q4_K_M --num_ctx 2048 --num_predict 256
+```
+
+### Производительность
+
+Для настройки под ваше железо используйте переменные окружения:
+
+- `OLLAMA_NUM_THREADS` — кол-во CPU потоков (0 = авто)
+- `OLLAMA_NUM_GPU_LAYERS` — слои на GPU (0 = выкл, для AMD GPU рекомендуется 0)
+
+### Scoring weights
+
+Гибкая настройка весов поиска:
+
+- `RETRIEVER_STEM_MATCH_SCORE=2.5` — вес за стемминг
+- `RETRIEVER_TOKEN_MATCH_SCORE=1.25` — вес за токены
+- `RETRIEVER_BLOB_MATCH_SCORE=0.5` — вес за blob совпадения
+- `RETRIEVER_LENGTH_NORM_DIVISOR=200.0` — нормализация длины
+
+### OpenVINO embedding
+
+Ускорение embedding на CPU через OpenVINO:
+
+- `RETRIEVER_EMBEDDING_BACKEND=openvino` — бэкенд (по умолчанию)
+- `RETRIEVER_EMBEDDING_USE_QUANTIZED=true` — использовать квантованную модель
 
 ## Пример запроса
 
