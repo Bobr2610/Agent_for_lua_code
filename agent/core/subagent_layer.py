@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from agent.core.code_generator import CodeGenerator
 from agent.core.lowcode_contract import LowCodeContract
 from agent.core.prompt_builder import PromptBuilder
@@ -47,6 +49,31 @@ class SubagentLayer:
         return {
             "code": code,
             "key_name": key_name,
+            "generation": generation,
+        }
+
+    def generator_agent_stream(self, *, prompt: str, language: str, examples: list[str], answers: dict[str, str]) -> Iterator[dict]:
+        gen_prompt = self.prompt_builder.build_generation_prompt(
+            user_prompt=prompt,
+            language=language,
+            examples=examples,
+            answers=answers,
+        )
+        full_text = ""
+        for chunk in self.generator.stream_generate(gen_prompt):
+            full_text += chunk
+            code, key_name = self.contract.extract_lua_code(full_text)
+            yield {
+                "type": "delta",
+                "code": code,
+                "key_name": key_name,
+                "delta": chunk,
+            }
+        generation = {"text": full_text, "source": "model", "attempts": 1, "error": ""}
+        yield {
+            "type": "done",
+            "code": full_text,
+            "key_name": self.contract.extract_lua_code(full_text)[1],
             "generation": generation,
         }
 

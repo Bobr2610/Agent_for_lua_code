@@ -177,7 +177,9 @@ def generate(request: GenerateRequest) -> GenerateResponse:
 
 @router.post("/generate/stream")
 def generate_stream(request: GenerateRequest) -> StreamingResponse:
-    def event_iter():
+    import asyncio
+
+    async def event_iter():
         try:
             for event in orchestrator.run_stream(
                 prompt=request.prompt,
@@ -186,7 +188,16 @@ def generate_stream(request: GenerateRequest) -> StreamingResponse:
                 permission_replies=request.permission_replies,
             ):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                await asyncio.sleep(0)
         except Exception as e:
             yield f"data: {{'error': '{str(e)}'}}\n\n"
 
-    return StreamingResponse(event_iter(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_iter(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )

@@ -194,19 +194,30 @@ class AgentOrchestrator:
             return
 
         yield self._event("task.started", sid, {"task": "task.generate", "role": "generator"})
-        generation_data = self.subagents.generator_agent(
+        generation_stream = self.subagents.generator_agent_stream(
             prompt=clean_prompt,
             language=language,
             examples=examples,
             answers=session.answers,
         )
-        best_code = generation_data["code"]
-        key_name = generation_data.get("key_name")
-        generation_result = generation_data["generation"]
+        best_code = ""
+        key_name = None
+        generation_result = {}
+        for gen_event in generation_stream:
+            if gen_event["type"] == "delta":
+                delta = gen_event["delta"]
+                best_code = gen_event["code"]
+                key_name = gen_event.get("key_name")
+                yield self._event("message.part.delta", sid, {"part": "code", "delta": delta})
+            elif gen_event["type"] == "done":
+                best_code = gen_event["code"]
+                key_name = gen_event.get("key_name")
+                generation_result = gen_event.get("generation", {})
+        if not generation_result:
+            generation_result = {"source": "model", "attempts": 1, "error": ""}
         generation_source = generation_result.get("source", "model")
         generation_attempts = int(generation_result.get("attempts", 1) or 1)
         generation_error = generation_result.get("error", "")
-        yield self._event("message.part.delta", sid, {"part": "code", "delta": best_code[:800]})
         yield self._event("task.completed", sid, {"task": "task.generate", "role": "generator"})
 
         iterations = 0

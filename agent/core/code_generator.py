@@ -1,5 +1,6 @@
 import random
 import time
+from collections.abc import Iterator
 
 import httpx
 
@@ -14,6 +15,34 @@ class CodeGenerator:
     def generate(self, prompt: str) -> str:
         result = self.generate_with_meta(prompt)
         return result.get("text", "")
+
+    def stream_generate(self, prompt: str) -> Iterator[str]:
+        payload = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": True,
+            "options": {
+                "num_ctx": settings.ollama_num_ctx,
+                "num_predict": settings.ollama_num_predict,
+                "batch": settings.ollama_batch,
+                "parallel": settings.ollama_parallel,
+                "num_threads": settings.ollama_num_threads or None,
+                "num_gpu": settings.ollama_num_gpu_layers or None,
+            },
+        }
+        try:
+            with httpx.Client(timeout=settings.ollama_timeout_sec) as client:
+                with client.stream("POST", f"{self.base_url}/api/generate", json=payload) as resp:
+                    resp.raise_for_status()
+                    for line in resp.iter_lines():
+                        if line:
+                            data = line.json() if line.startswith("{") else {}
+                            if isinstance(data, dict):
+                                chunk = data.get("response", "")
+                                if chunk:
+                                    yield chunk
+        except Exception as e:
+            yield f"-- Error streaming: {e}\n"
 
     def generate_with_meta(self, prompt: str) -> dict:
         payload = {
