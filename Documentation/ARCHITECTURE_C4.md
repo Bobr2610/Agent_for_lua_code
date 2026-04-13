@@ -34,24 +34,36 @@
 ## 2. Выбор модели под 8 GB VRAM
 
 Рекомендуемая модель:
-- `qwen2.5-coder:7b-instruct-q4_K_M`
+- `qwen2.5-coder:3b-instruct-q4_K_M`
 
 Почему:
 - стабильно помещается в лимит VRAM;
 - хорошо пишет код;
-- лучше других 7B-вариантов понимает русский язык.
+- лучше других 3B-вариантов понимает русский язык;
+- работает на CPU без проблем.
 
 Команда загрузки:
 
 ```bash
-ollama pull qwen2.5-coder:7b-instruct-q4_K_M
+ollama pull qwen2.5-coder:3b-instruct-q4_K_M
 ```
 
 Параметры запуска на демо:
 
 ```bash
-ollama run qwen2.5-coder:7b-instruct-q4_K_M --num_ctx 4096 --num_predict 256
+ollama run qwen2.5-coder:3b-instruct-q4_K_M --num_ctx 2048 --num_predict 256
 ```
+
+### Производительность
+
+Система поддерживает настройку через env переменные:
+
+- `OLLAMA_NUM_THREADS` — кол-во CPU потоков (0 = авто, рекомендуется 6 для Ryzen 5 2600)
+- `OLLAMA_NUM_GPU_LAYERS` — слои на GPU (0 = выкл, рекомендуется для AMD GPU)
+- `RETRIEVER_STEM_MATCH_SCORE=2.5` — вес стемминга
+- `RETRIEVER_TOKEN_MATCH_SCORE=1.25` — вес токенов
+- `RETRIEVER_BLOB_MATCH_SCORE=0.5` — вес blob
+- `RETRIEVER_EMBEDDING_USE_QUANTIZED=true` — использовать квантованные embedding через OpenVINO
 
 ---
 
