@@ -1,12 +1,11 @@
 from functools import lru_cache
-from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
     
-    VERSION: str = "1.0.0"
+    APP_VERSION: str = "1.0.0"
     
     # LLM Configuration
     DEFAULT_LLM_PROVIDER: str = "ollama"
@@ -18,10 +17,18 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "qwen2.5-coder"
     OLLAMA_NUM_CTX: int = 4096
     OLLAMA_NUM_PREDICT: int = 256
+    OLLAMA_BATCH: int = 4
+    OLLAMA_PARALLEL: int = 4
+    OLLAMA_NUM_THREADS: int = 0
+    OLLAMA_NUM_GPU_LAYERS: int = 0
     
-    # OpenRouter (fallback)
-    OPENROUTER_API_KEY: str = ""
-    OPENROUTER_MODEL: str = "qwen/qwen2.5-coder-7b-instruct"
+    # Ollama retries
+    OLLAMA_TIMEOUT_SEC: float = 120.0
+    OLLAMA_RETRY_ATTEMPTS: int = 3
+    OLLAMA_RETRY_BASE_DELAY_SEC: float = 1.0
+    OLLAMA_RETRY_BACKOFF_FACTOR: float = 2.0
+    OLLAMA_RETRY_JITTER_SEC: float = 0.5
+    OLLAMA_RETRYABLE_STATUS_CODES: str = "429,500,502,503,504"
     
     # Embeddings
     EMBEDDING_MODEL: str = "nomic-embed-text"
@@ -50,6 +57,10 @@ class Settings(BaseSettings):
     # Server
     HOST: str = "0.0.0.0"
     PORT: int = 8080
+
+    @property
+    def ollama_retryable_status_codes_set(self) -> set[int]:
+        return {int(x.strip()) for x in self.OLLAMA_RETRYABLE_STATUS_CODES.split(",") if x.strip().isdigit()}
 
 
 @lru_cache

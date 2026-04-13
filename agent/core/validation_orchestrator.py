@@ -10,7 +10,7 @@ class ValidationOrchestrator:
     def validate(self, code: str) -> tuple[bool, list[str]]:
         result = self.validator.validate(code)
         policy_errors = self.policy.validate(code)
-        errors = result["errors"] + policy_errors
+        errors = result.get("errors", []) + policy_errors
         return len(errors) == 0, errors
 
     def validate_full(self, code: str) -> tuple[bool, bool, list[str]]:

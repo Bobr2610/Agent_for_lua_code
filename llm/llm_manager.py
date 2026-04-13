@@ -6,7 +6,7 @@ from typing import Any, Iterator
 
 import httpx
 
-from agent.config import settings
+from agent.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -36,12 +36,17 @@ class OllamaProvider(LLMProvider):
         return "ollama"
 
     def _build_options(self) -> dict:
-        return {
+        opts = {
             "num_ctx": settings.ollama_num_ctx,
             "num_predict": settings.ollama_num_predict,
             "batch": settings.ollama_batch,
             "parallel": settings.ollama_parallel,
         }
+        if settings.ollama_num_threads:
+            opts["num_threads"] = settings.ollama_num_threads
+        if settings.ollama_num_gpu_layers:
+            opts["num_gpu"] = settings.ollama_num_gpu_layers
+        return opts
 
     def generate(self, prompt: str, **kwargs: Any) -> dict:
         payload = {
@@ -126,64 +131,6 @@ class OllamaProvider(LLMProvider):
         return status_code in set(settings.ollama_retryable_status_codes)
 
 
-class OpenAIProvider(LLMProvider):
-    def __init__(self, api_key: str | None = None, model: str = "gpt-4o-mini") -> None:
-        self.api_key = api_key or settings.openai_api_key
-        self.model = model
-
-    @property
-    def name(self) -> str:
-        return "openai"
-
-    def generate(self, prompt: str, **kwargs: Any) -> dict:
-        if not self.api_key:
-            return {"text": "", "provider": self.name, "model": self.model, "error": "No API key"}
-
-        try:
-            with httpx.Client(timeout=60.0) as client:
-                resp = client.post(
-                    "https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                    json={"model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False},
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                return {"text": data["choices"][0]["message"]["content"], "provider": self.name, "model": self.model}
-        except Exception as e:
-            return {"text": "", "provider": self.name, "model": self.model, "error": str(e)}
-
-    def generate_stream(self, prompt: str, **kwargs: Any) -> Iterator[dict]:
-        if not self.api_key:
-            yield {"text": "", "error": "No API key", "done": True}
-            return
-
-        try:
-            with httpx.Client(timeout=60.0) as client:
-                with client.stream(
-                    "POST",
-                    "https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                    json={"model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": True},
-                ) as resp:
-                    resp.raise_for_status()
-                    for line in resp.iter_lines():
-                        if line.startswith("data: "):
-                            data_str = line[6:]
-                            if data_str == "[DONE]":
-                                yield {"text": "", "done": True}
-                                return
-                            try:
-                                import json
-
-                                data = json.loads(data_str)
-                                content = data["choices"][0].get("delta", {}).get("content", "")
-                                yield {"text": content, "done": False}
-                            except Exception:
-                                continue
-        except Exception as e:
-            yield {"text": "", "error": str(e), "done": True}
-
-
 class LLMManager:
     def __init__(self) -> None:
         self.providers: list[LLMProvider] = []
@@ -193,10 +140,6 @@ class LLMManager:
         if settings.ollama_base_url:
             self.providers.append(OllamaProvider())
             logger.info("Initialized Ollama provider")
-
-        if settings.openai_api_key:
-            self.providers.append(OpenAIProvider(model=settings.openai_model or "gpt-4o-mini"))
-            logger.info("Initialized OpenAI provider")
 
         if not self.providers:
             logger.warning("No LLM providers configured, using fallback")

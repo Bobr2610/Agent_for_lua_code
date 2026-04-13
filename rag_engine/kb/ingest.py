@@ -212,9 +212,17 @@ def run_ingestion():
         return
 
     embedding_model = os.environ.get("RETRIEVER_EMBEDDING_MODEL", "").strip() or "BAAI/bge-small-en-v1.5"
+    embedding_backend = os.environ.get("RETRIEVER_EMBEDDING_BACKEND", "openvino").strip() or "openvino"
+    use_quantized = _env_bool("RETRIEVER_EMBEDDING_USE_QUANTIZED", True)
     device = "cpu" if _env_bool("RETRIEVER_CPU_ONLY", True) else os.environ.get("RETRIEVER_DEVICE", "cpu")
     logger.info(f"Initializing SentenceTransformer model ({embedding_model}) on {device}...")
-    embedder = SentenceTransformer(embedding_model, device=device)
+    model_kwargs = {}
+    if embedding_backend == "openvino" and use_quantized:
+        model_kwargs = {
+            "backend": "openvino",
+            "model_kwargs": {"file_name": "openvino_model_qint8_quantized.xml"},
+        }
+    embedder = SentenceTransformer(embedding_model, device=device, **model_kwargs)
 
     texts = [item["text"] for item in docs]
     logger.info(f"Embedding {len(texts)} chunks...")

@@ -13,7 +13,7 @@ class CodeGenerator:
 
     def generate(self, prompt: str) -> str:
         result = self.generate_with_meta(prompt)
-        return result["text"]
+        return result.get("text", "")
 
     def generate_with_meta(self, prompt: str) -> dict:
         payload = {
@@ -25,6 +25,8 @@ class CodeGenerator:
                 "num_predict": settings.ollama_num_predict,
                 "batch": settings.ollama_batch,
                 "parallel": settings.ollama_parallel,
+                "num_threads": settings.ollama_num_threads or None,
+                "num_gpu": settings.ollama_num_gpu_layers or None,
             },
         }
 

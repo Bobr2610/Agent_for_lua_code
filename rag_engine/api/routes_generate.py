@@ -11,7 +11,7 @@ except ImportError:
     PYNVML_AVAILABLE = False
 
 from agent.core.orchestrator import AgentOrchestrator
-from rag_engine.api.schemas import GenerateRequest, GenerateResponse, GenerationMeta, RetrievalScore, RuntimeMeta, ValidationResult
+from rag_engine.api.schemas import GenerateRequest, GenerateResponse, GenerationMeta, RetrievalScore, RuntimeMeta, ValidationResult, Metrics
 
 router = APIRouter()
 orchestrator = AgentOrchestrator()
@@ -55,8 +55,12 @@ class GPUMonitor:
             self.thread.join()
         return self.peak_vram_mb
 
+
 @router.post("/generate", response_model=GenerateResponse)
 def generate(request: GenerateRequest) -> GenerateResponse:
+    gpu = GPUMonitor()
+    gpu.start()
+    start_time = time.time()
     try:
         result = orchestrator.run(
             prompt=request.prompt,
@@ -65,6 +69,8 @@ def generate(request: GenerateRequest) -> GenerateResponse:
             permission_replies=request.permission_replies,
         )
     except Exception as err:
+        peak_vram = gpu.stop()
+        latency = int((time.time() - start_time) * 1000)
         return GenerateResponse(
             code="",
             status="error",
@@ -81,13 +87,44 @@ def generate(request: GenerateRequest) -> GenerateResponse:
                 fallback_reason="route_exception",
             ),
             runtime=RuntimeMeta(
-                latency_ms=0,
+                latency_ms=latency,
                 refine_stop_reason="route_exception",
                 retrieval_top_scores=[],
                 retriever_config_errors=[],
                 runtime_config_errors=[],
             ),
             validation=ValidationResult(syntax="error", static="error", iterations=0),
+            metrics=Metrics(p95_latency_ms=latency, peak_vram_mb=peak_vram),
+        )
+    finally:
+        peak_vram = gpu.stop()
+        latency = int((time.time() - start_time) * 1000)
+
+    if "code" not in result or "status" not in result:
+        return GenerateResponse(
+            code="",
+            status="error",
+            questions=result.get("questions", []),
+            permission_requests=result.get("permission_requests", []),
+            errors=["missing_required_fields: code or status not in result"],
+            session_id=request.session_id or "ephemeral",
+            iterations=result.get("iterations", 0),
+            model=result.get("model", ""),
+            generation=GenerationMeta(
+                source="fallback",
+                attempts=0,
+                used_fallback=True,
+                fallback_reason="missing_result_keys",
+            ),
+            runtime=RuntimeMeta(
+                latency_ms=latency,
+                refine_stop_reason="missing_result_keys",
+                retrieval_top_scores=[],
+                retriever_config_errors=[],
+                runtime_config_errors=[],
+            ),
+            validation=ValidationResult(syntax="error", static="error", iterations=0),
+            metrics=Metrics(p95_latency_ms=latency, peak_vram_mb=peak_vram),
         )
 
     validation_data = result.get("validation", {})
@@ -105,7 +142,7 @@ def generate(request: GenerateRequest) -> GenerateResponse:
         fallback_reason=generation_data.get("fallback_reason", ""),
     )
     runtime = RuntimeMeta(
-        latency_ms=runtime_data.get("latency_ms", 0),
+        latency_ms=runtime_data.get("latency_ms", latency),
         refine_stop_reason=runtime_data.get("refine_stop_reason", "none"),
         retrieval_top_scores=[
             RetrievalScore(
@@ -118,12 +155,12 @@ def generate(request: GenerateRequest) -> GenerateResponse:
         runtime_config_errors=runtime_data.get("runtime_config_errors", []),
     )
     response = GenerateResponse(
-        code=result["code"],
-        status=result["status"],
+        code=result.get("code", ""),
+        status=result.get("status", ""),
         questions=result.get("questions", []),
         permission_requests=result.get("permission_requests", []),
         errors=result.get("errors", []),
-        session_id=result["session_id"],
+        session_id=result.get("session_id", ""),
         iterations=result.get("iterations", 0),
         model=result.get("model", ""),
         generation=generation,

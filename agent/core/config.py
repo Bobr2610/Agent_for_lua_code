@@ -29,8 +29,8 @@ class Settings:
         self.ollama_retryable_status_codes = self._require_int_list("OLLAMA_RETRYABLE_STATUS_CODES")
         self.context_compact_max_chars = self._read_optional_int("CONTEXT_COMPACT_MAX_CHARS", 7000)
         self.context_compact_keep_recent = self._read_optional_int("CONTEXT_COMPACT_KEEP_RECENT", 4)
-        self.openai_api_key = os.getenv("OPENAI_API_KEY", "")
-        self.openai_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        self.ollama_num_threads = self._read_optional_int("OLLAMA_NUM_THREADS", 0)
+        self.ollama_num_gpu_layers = self._read_optional_int("OLLAMA_NUM_GPU_LAYERS", 0)
 
     def get_runtime_config_errors(self) -> list[str]:
         return list(self._errors)
@@ -90,6 +90,16 @@ class Settings:
             return fallback
         try:
             return int(value.strip())
+        except Exception:
+            self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
+            return fallback
+
+    def _read_optional_float(self, name: str, fallback: float) -> float:
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            return fallback
+        try:
+            return float(value.strip())
         except Exception:
             self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
             return fallback

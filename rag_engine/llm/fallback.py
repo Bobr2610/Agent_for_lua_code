@@ -2,7 +2,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from llm.llm_manager import LLMManager, LLMProvider
+from rag_engine.config.settings import get_settings
+from rag_engine.llm.llm_manager import LLMManager, LLMProvider
 
 logger = logging.getLogger(__name__)
 
@@ -16,10 +17,10 @@ class FallbackConfig:
 
 class ModelFallbackManager:
     def __init__(self, llm_manager: LLMManager, fallback_chain: list[FallbackConfig] | None = None) -> None:
+        cfg = get_settings()
         self.llm_manager = llm_manager
         self.fallback_chain = fallback_chain or [
-            FallbackConfig(provider="ollama", model="qwen2.5-coder", max_vram_gb=8),
-            FallbackConfig(provider="openai", model="gpt-4o-mini", max_vram_gb=0),
+            FallbackConfig(provider="ollama", model=cfg.OLLAMA_MODEL, max_vram_gb=8),
         ]
 
     def generate_with_fallback(self, prompt: str, **kwargs: Any) -> dict[str, Any]:

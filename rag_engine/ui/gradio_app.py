@@ -26,8 +26,8 @@ async def chat_fn(message: str, history: list[list[str]]) -> tuple[str, list[lis
                 full_response += data["text"]
             elif "error" in data:
                 full_response += f"\n[Error: {data['error']}]"
-        except:
-            pass
+        except Exception as e:
+            pass  # noqa: S110
     
     history.append([message, full_response])
     return "", history

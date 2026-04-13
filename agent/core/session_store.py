@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-import os
 import json
-from dataclasses import dataclass, field, asdict
+import logging
+import os
+from dataclasses import asdict, dataclass, field
 from threading import Lock
 from uuid import uuid4
+
+logger = logging.getLogger(__name__)
 
 DATA_DIR = os.environ.get("SESSION_DATA_DIR", "./data/sessions")
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -36,8 +39,10 @@ class SessionStore:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     return SessionState(**data)
-            except Exception:
-                pass
+            except (json.JSONDecodeError, OSError) as e:
+                logger.error("Failed to load session %s: %s", sid, e)
+            except Exception as e:
+                logger.error("Unexpected error loading session %s: %s", sid, e)
         return None
 
     def save(self, session_id: str) -> None:
@@ -45,8 +50,13 @@ class SessionStore:
             state = self._sessions.get(session_id)
             if state:
                 path = self._file_path(session_id)
-                with open(path, "w", encoding="utf-8") as f:
-                    json.dump(asdict(state), f, ensure_ascii=False, indent=2)
+                try:
+                    with open(path, "w", encoding="utf-8") as f:
+                        json.dump(asdict(state), f, ensure_ascii=False, indent=2)
+                except OSError as e:
+                    logger.error("Failed to save session %s: %s", session_id, e)
+                except Exception as e:
+                    logger.error("Unexpected error saving session %s: %s", session_id, e)
 
     def get_or_create(self, session_id: str | None) -> tuple[str, SessionState]:
         with self._lock:
@@ -59,6 +69,11 @@ class SessionStore:
                     self._sessions[sid] = SessionState()
                     # Initial save
                     path = self._file_path(sid)
-                    with open(path, "w", encoding="utf-8") as f:
-                        json.dump(asdict(self._sessions[sid]), f, ensure_ascii=False, indent=2)
+                    try:
+                        with open(path, "w", encoding="utf-8") as f:
+                            json.dump(asdict(self._sessions[sid]), f, ensure_ascii=False, indent=2)
+                    except OSError as e:
+                        logger.error("Failed to create session %s: %s", sid, e)
+                    except Exception as e:
+                        logger.error("Unexpected error creating session %s: %s", sid, e)
             return sid, self._sessions[sid]

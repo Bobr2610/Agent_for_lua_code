@@ -5,13 +5,19 @@ from loguru import logger
 import sys
 
 from rag_engine.api.routes_generate import router as generate_router
+from rag_engine.config.settings import get_settings
 
 logger.remove()
 logger.add(sys.stdout, format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>")
 
+
+def _get_version() -> str:
+    return get_settings().APP_VERSION
+
+
 app = FastAPI(
     title="LocalScript API",
-    version="1.0.0",
+    version=_get_version(),
     description="Local Lua Coding Assistant API",
 )
 

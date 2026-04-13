@@ -29,10 +29,13 @@ async def chat(request: ChatRequest) -> ChatResponse:
     
     agent = create_rag_agent(override_model=request.model)
     
-    result = await agent.ainvoke({
-        "input": request.message,
-        "chat_history": history,
-    })
+    try:
+        result = await agent.ainvoke({
+            "input": request.message,
+            "chat_history": history,
+        })
+    except Exception as err:
+        raise HTTPException(status_code=500, detail=f"agent_error: {str(err)}")
     
     return ChatResponse(
         session_id=request.session_id or "default",
@@ -47,13 +50,16 @@ async def chat_stream(request: ChatRequest):
     history = request.history or []
     
     async def event_generator():
-        agent = create_rag_agent(override_model=request.model)
-        
-        async for event in agent.astream({
-            "input": request.message,
-            "chat_history": history,
-        }):
-            yield f"data: {event}\n\n"
+        try:
+            agent = create_rag_agent(override_model=request.model)
+            
+            async for event in agent.astream({
+                "input": request.message,
+                "chat_history": history,
+            }):
+                yield f"data: {event}\n\n"
+        except Exception as e:
+            yield f"data: {{'error': '{str(e)}'}}\n\n"
     
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 

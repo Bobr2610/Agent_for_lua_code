@@ -67,6 +67,8 @@ class Retriever:
         spacy_fallback_raw = self._read_env_str("RETRIEVER_SPACY_FALLBACK_MODELS")
         self.spacy_fallback_models = [item.strip() for item in spacy_fallback_raw.split(",") if item.strip()]
         self.embedding_model = self._read_env_str("RETRIEVER_EMBEDDING_MODEL")
+        self.embedding_backend = self._read_env_str("RETRIEVER_EMBEDDING_BACKEND") or "openvino"
+        self.use_quantized = self._env_bool("RETRIEVER_EMBEDDING_USE_QUANTIZED", True)
         self.reranker_model = self._read_env_str("RETRIEVER_RERANKER_MODEL")
 
         if self.use_embeddings and not self.embedding_model:
@@ -85,6 +87,10 @@ class Retriever:
         self.embedding_weight = self._read_env_float("RETRIEVER_EMBEDDING_WEIGHT", 0.65)
         self.reranker_weight = self._read_env_float("RETRIEVER_RERANKER_WEIGHT", 0.8)
         self.preselect_candidates = max(4, self._read_env_int("RETRIEVER_PRESELECT_CANDIDATES", 8))
+        self.stem_match_score = self._read_env_float("RETRIEVER_STEM_MATCH_SCORE", 2.5)
+        self.token_match_score = self._read_env_float("RETRIEVER_TOKEN_MATCH_SCORE", 1.25)
+        self.blob_match_score = self._read_env_float("RETRIEVER_BLOB_MATCH_SCORE", 0.5)
+        self.length_norm_divisor = self._read_env_float("RETRIEVER_LENGTH_NORM_DIVISOR", 200.0)
 
         self._nlp: Any = None
         self._spacy_failed = False
@@ -102,7 +108,7 @@ class Retriever:
         self._docs_cache: list[dict[str, Any]] = []
         self._docs_cache_key = ""
         self._docs_cache_at = 0.0
-        self._docs_cache_ttl_sec = max(0, self._read_env_int("RETRIEVER_DOCS_CACHE_TTL_SEC", 30))
+        self._docs_cache_ttl_sec = max(0, self._read_env_int("RETRIEVER_DOCS_CACHE_TTL_SEC", 300))
 
     def top_k(self, prompt: str, k: int = 3) -> list[str]:
         scored = self.top_k_with_scores(prompt, k)
@@ -214,7 +220,7 @@ class Retriever:
                 docs.append({"id": f"file:{rel_name}:1", "name": rel_name, "stem": file_path.stem, "text": raw})
                 continue
 
-            step = max(1, self.chunk_lines - self.chunk_overlap)
+            step = max(1, self.chunk_overlap)
             for start in range(0, len(lines), step):
                 end = min(len(lines), start + self.chunk_lines)
                 chunk = "\n".join(lines[start:end]).strip()
@@ -477,13 +483,13 @@ class Retriever:
         score = 0.0
         for term in terms:
             if term in stem_tokens:
-                score += 2.5
+                score += self.stem_match_score
             if term in text_tokens:
-                score += 1.25
+                score += self.token_match_score
             elif term in text_blob:
-                score += 0.5
+                score += self.blob_match_score
 
-        score += min(0.5, 200.0 / max(200.0, float(len(text))))
+        score += min(0.5, self.length_norm_divisor / max(self.length_norm_divisor, float(len(text))))
         return score
 
     def _tokenize(self, text: str) -> set[str]:
@@ -562,7 +568,13 @@ class Retriever:
             sentence_transformers = importlib.import_module("sentence_transformers")
             SentenceTransformer = getattr(sentence_transformers, "SentenceTransformer")
             device = "cpu" if self.cpu_only else os.getenv("RETRIEVER_DEVICE", "cpu")
-            self._embedder = SentenceTransformer(self.embedding_model, device=device)
+            model_kwargs = {}
+            if self.embedding_backend == "openvino" and self.use_quantized:
+                model_kwargs = {
+                    "backend": "openvino",
+                    "model_kwargs": {"file_name": "openvino_model_qint8_quantized.xml"},
+                }
+            self._embedder = SentenceTransformer(self.embedding_model, device=device, **model_kwargs)
             return self._embedder
         except Exception:
             self._embedder_failed = True

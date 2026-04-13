@@ -33,7 +33,10 @@ class RAGRetriever:
             await self._init()
         
         query_embedding = await self._encode(query)
-        
+
+        if not query_embedding:
+            return []
+
         results = await self._search(query_embedding, k)
         
         return [
@@ -52,7 +55,7 @@ class RAGRetriever:
             import httpx
             
             settings = get_settings()
-            resp = await httpx.AsyncClient().get(f"http://localhost:11434/api/tags")
+            resp = await httpx.AsyncClient().get(f"{settings.OLLAMA_BASE_URL}/api/tags")
             if resp.status_code == 200:
                 logger.info("Ollama available for embeddings")
             
@@ -79,32 +82,25 @@ class RAGRetriever:
         return self._fallback_encode(text)
 
     def _fallback_encode(self, text: str) -> list[float]:
-        """Fallback lexical encoding."""
-        import hashlib
-        vec = [0.0] * 768
-        for i, char in enumerate(text[:768]):
-            vec[i % 768] += ord(char) / 255.0
-        norm = sum(v * v for v in vec) ** 0.5
-        if norm > 0:
-            vec = [v / norm for v in vec]
-        return vec
+        """Fallback lexical encoding - returns empty list to let caller handle no results."""
+        return []
 
     async def _search(self, query_embedding: list[float], top_k: int) -> list[RetrievedChunk]:
         """Search vector store for similar chunks."""
-        from agent.core.retriever import Retriever
-        
-        retriever = Retriever()
-        docs = retriever.top_k_with_scores(query=" ".join(str(x) for x in query_embedding[:50]), k=top_k)
-        
+        from rag_engine.kb.vector_store.qdrant_client import QdrantStore
+
+        store = QdrantStore()
+        qdrant_results = store.search(query_vector=query_embedding, limit=top_k)
+
         results = []
-        for doc in docs:
+        for r in qdrant_results:
             results.append(RetrievedChunk(
-                id=doc.get("name", ""),
-                content=doc.get("text", ""),
-                score=float(doc.get("score", 0)),
-                metadata={"name": doc.get("name", "")},
+                id=r.payload.get("doc_id", ""),
+                content=r.payload.get("text", ""),
+                score=r.score,
+                metadata=r.payload,
             ))
-        
+
         return results
 
 

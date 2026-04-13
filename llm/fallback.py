@@ -2,6 +2,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from agent.core.config import settings
 from llm.llm_manager import LLMManager, LLMProvider
 
 logger = logging.getLogger(__name__)
@@ -18,8 +19,7 @@ class ModelFallbackManager:
     def __init__(self, llm_manager: LLMManager, fallback_chain: list[FallbackConfig] | None = None) -> None:
         self.llm_manager = llm_manager
         self.fallback_chain = fallback_chain or [
-            FallbackConfig(provider="ollama", model="qwen2.5-coder", max_vram_gb=8),
-            FallbackConfig(provider="openai", model="gpt-4o-mini", max_vram_gb=0),
+            FallbackConfig(provider="ollama", model=settings.ollama_model, max_vram_gb=8),
         ]
 
     def generate_with_fallback(self, prompt: str, **kwargs: Any) -> dict[str, Any]:
