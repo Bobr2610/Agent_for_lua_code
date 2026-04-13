@@ -43,11 +43,20 @@ class Settings:
         return value.strip()
 
     def _require_int(self, name: str) -> int:
-        return self._require_typed(name, int, 0)
+        value = os.getenv(name)
+        if value is None or not value.strip():
+            self._errors.append(f"agent_config: missing required env {name}")
+            return 0
+        try:
+            return int(value.strip())
+        except Exception:
+            self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
+            return 0
 
     def _require_float(self, name: str) -> float:
         value = os.getenv(name)
         if value is None or not value.strip():
+            self._errors.append(f"agent_config: missing required env {name}")
             return 0.0
         try:
             return float(value.strip())
@@ -58,6 +67,7 @@ class Settings:
     def _require_int_list(self, name: str) -> list[int]:
         value = os.getenv(name)
         if value is None or not value.strip():
+            self._errors.append(f"agent_config: missing required env {name}")
             return []
 
         parsed: list[int] = []
