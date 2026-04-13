@@ -1,8 +1,0 @@
-services:
-  api:
-    build: .
-    container_name: localscript-api
-    env_file:
-      - ${ENV_FILE:-.env}
-    ports:
-      - "8080:8080"

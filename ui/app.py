@@ -1,14 +1,13 @@
 import streamlit as st
 import requests
-import time
 import os
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8080")
 
-st.set_page_config(page_title="LocalScript Demo", page_icon="🤖", layout="wide")
+st.set_page_config(page_title="LocalScript Demo", layout="wide")
 
-st.title("🤖 LocalScript: Local Lua AI Assistant")
-st.markdown("Generates safe, local Lua scripts right on your local machine.")
+st.title("LocalScript: Lua Assistant")
+st.markdown(f"UI-клиент для генерации Lua-кода через API: {API_URL}")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -25,7 +24,13 @@ for msg in st.session_state.messages:
         if "code" in msg and msg["code"]:
             st.code(msg["code"], language="lua")
         if "metrics" in msg and msg["metrics"]:
-            st.caption(f"⏱️ **Latency:** {msg['metrics'].get('latency', 0):.2f}ms | 🧠 **Peak VRAM:** {msg['metrics'].get('vram', 0):.2f} MB")
+            caption_parts = []
+            if "latency" in msg["metrics"]:
+                caption_parts.append(f"Latency: {msg['metrics']['latency']:.2f} ms")
+            if "vram" in msg["metrics"]:
+                caption_parts.append(f"Peak VRAM: {msg['metrics']['vram']:.2f} MB")
+            if caption_parts:
+                st.caption(" | ".join(caption_parts))
 
 prompt = st.chat_input("Опиши задачу (например, 'Напиши функцию факториала')...")
 
@@ -58,7 +63,7 @@ if prompt:
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
-        with st.spinner("Агент анализирует, ищет примеры и валидирует Lua-скрипт..."):
+        with st.spinner("Обработка запроса..."):
             try:
                 payload = {
                     "prompt": prompt_to_send,
@@ -66,7 +71,7 @@ if prompt:
                     "clarification_answers": st.session_state.clarification_answers
                 }
                 
-                resp = requests.post(f"{API_URL}/generate", json=payload)
+                resp = requests.post(f"{API_URL}/generate", json=payload, timeout=120)
                 if resp.status_code == 200:
                     data = resp.json()
                     st.session_state.session_id = data.get("session_id")
@@ -75,36 +80,47 @@ if prompt:
                         st.session_state.pending_clarification = data.get("questions", [])
                         if st.session_state.pending_clarification:
                             q = st.session_state.pending_clarification[0]
-                            st.markdown(f"🤔 **Агенту нужно уточнение:** {q}")
-                            st.session_state.messages.append({"role": "assistant", "content": f"🤔 **Агенту нужно уточнение:** {q}"})
+                            st.markdown(f"Требуется уточнение: {q}")
+                            st.session_state.messages.append({"role": "assistant", "content": f"Требуется уточнение: {q}"})
                     else:
                         code = data.get("code")
-                        status_emoji = "✅" if data.get("status") == "ok" else "⚠️"
                         iterations = data.get("iterations", 0)
-                        val_res = data.get("validation", {})
                         
-                        msg_str = f"**Статус генерации:** {status_emoji} {data.get('status')} (Итераций исправления: {iterations})\n\n"
+                        msg_str = f"Статус генерации: {data.get('status')} (Итераций исправления: {iterations})"
                         st.markdown(msg_str)
-                        st.code(code, language="lua")
+                        if code:
+                            st.code(code, language="lua")
                         
                         # Metrics Extraction
                         metrics = data.get("metrics", {})
-                        latency = metrics.get("p95_latency_ms", 0.0)
-                        vram = metrics.get("peak_vram_mb", 0.0)
+                        latency = metrics.get("p95_latency_ms")
+                        vram = metrics.get("peak_vram_mb")
                         
-                        st.caption(f"⏱️ **Затрачено:** {latency:.2f}ms | 🧠 **Пиковое использование VRAM:** {vram:.2f} MB")
+                        caption_parts = []
+                        if latency is not None:
+                            caption_parts.append(f"Latency: {latency:.2f} ms")
+                        if vram is not None:
+                            caption_parts.append(f"Peak VRAM: {vram:.2f} MB")
+                        if caption_parts:
+                            st.caption(" | ".join(caption_parts))
                         
                         if data.get("errors"):
                             st.error("\n".join(data["errors"]))
                             
+                        stored_metrics = {}
+                        if latency is not None:
+                            stored_metrics["latency"] = latency
+                        if vram is not None:
+                            stored_metrics["vram"] = vram
+
                         st.session_state.messages.append({
                             "role": "assistant", 
                             "content": msg_str, 
                             "code": code,
-                            "metrics": {"latency": latency, "vram": vram}
+                            "metrics": stored_metrics
                         })
                 else:
                     st.error(f"Failed to call API: {resp.text}")
             except Exception as e:
-                st.error(f"Error connecting to api: {e}")
+                st.error(f"Error connecting to API: {e}")
 
