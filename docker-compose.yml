@@ -24,17 +24,10 @@ services:
     networks:
       - internal_net
     environment:
-      - OLLAMA_NUM_CTX=4096
+      - OLLAMA_NUM_CTX=2048
       - OLLAMA_NUM_PREDICT=256
     volumes:
       - ollama_data:/root/.ollama
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
 
   qdrant:
     image: qdrant/qdrant:v1.14.1
