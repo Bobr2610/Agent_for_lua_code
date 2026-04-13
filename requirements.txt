@@ -8,5 +8,3 @@ sentence-transformers==3.4.1
 qdrant-client==1.14.2
 loguru==0.7.2
 nvidia-ml-py==12.570.86
-openvino==2024.6.0
-optimum[openvino]==1.22.0
