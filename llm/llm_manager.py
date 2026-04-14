@@ -1,3 +1,4 @@
+import json
 import logging
 import random
 import time
@@ -109,11 +110,13 @@ class OllamaProvider(LLMProvider):
                     for line in resp.iter_lines():
                         if line:
                             try:
-                                data = {"text": "", "done": False}
-                                data = {"text": data.get("response", ""), "done": data.get("done", False)}
-                            except Exception:
+                                data = json.loads(line)
+                                yield {
+                                    "text": data.get("response", ""),
+                                    "done": data.get("done", False),
+                                }
+                            except json.JSONDecodeError:
                                 continue
-                            yield data
         except Exception as e:
             logger.error(f"Ollama stream error: {e}")
             yield {"text": "", "error": str(e), "done": True}
@@ -169,7 +172,14 @@ class LLMManager:
                     return
 
         for p in self.providers:
-            yield from p.generate_stream(prompt, **kwargs)
-            return
+            success = False
+            for result in p.generate_stream(prompt, **kwargs):
+                yield result
+                if result.get("done"):
+                    if not result.get("error"):
+                        success = True
+                    break
+            if success:
+                return
 
-        yield {"text": "", "error": "No providers available", "done": True}
+        yield {"text": "", "error": "All providers failed", "done": True}

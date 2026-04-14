@@ -157,7 +157,11 @@ class AgentOrchestrator:
             return
 
         yield self._event("task.started", sid, {"task": "task.explore", "role": "explorer"})
-        retrieval = self.subagents.explorer(prompt=clean_prompt, top_k=settings.top_k_examples)
+        try:
+            retrieval = self.subagents.explorer(prompt=clean_prompt, top_k=settings.top_k_examples)
+        except Exception as e:
+            logger.error(f"Explorer subagent failed: {e}")
+            retrieval = {"examples": [], "scores": [], "config_errors": [f"explorer_error: {e}"]}
         retriever_config_errors = retrieval["config_errors"]
         agent_config_errors = settings.get_runtime_config_errors()
         runtime_config_errors = agent_config_errors + retriever_config_errors
@@ -194,12 +198,21 @@ class AgentOrchestrator:
             return
 
         yield self._event("task.started", sid, {"task": "task.generate", "role": "generator"})
-        generation_stream = self.subagents.generator_agent_stream(
-            prompt=clean_prompt,
-            language=language,
-            examples=examples,
-            answers=session.answers,
-        )
+        try:
+            generation_stream = self.subagents.generator_agent_stream(
+                prompt=clean_prompt,
+                language=language,
+                examples=examples,
+                answers=session.answers,
+            )
+        except Exception as e:
+            logger.error(f"Generator subagent failed: {e}")
+            generation_stream = iter([{
+                "type": "done",
+                "code": "",
+                "generation": {"error": f"generator_error: {e}"},
+                "error": str(e)
+            }])
         best_code = ""
         key_name = None
         generation_result = {}
@@ -244,7 +257,11 @@ class AgentOrchestrator:
             return
 
         yield self._event("task.started", sid, {"task": "task.validate", "role": "validator"})
-        validation_state = self.subagents.validator_agent(code=best_code)
+        try:
+            validation_state = self.subagents.validator_agent(code=best_code)
+        except Exception as e:
+            logger.error(f"Validator subagent failed: {e}")
+            validation_state = {"syntax_ok": False, "static_ok": False, "errors": [f"validator_error: {e}"]}
         syntax_ok = validation_state["syntax_ok"]
         static_ok = validation_state["static_ok"]
         errors = validation_state["errors"]
@@ -420,7 +437,7 @@ class AgentOrchestrator:
         if decision.decision == "ask":
             if action not in session.pending_permissions:
                 session.pending_permissions.append(action)
-        else:
+        elif decision.decision == "deny":
             session.pending_permissions = [item for item in session.pending_permissions if item != action]
         return decision.decision
 

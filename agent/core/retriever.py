@@ -2,11 +2,14 @@ from hashlib import md5
 from pathlib import Path
 import importlib
 import json
+import logging
 import math
 import os
 import re
 import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 class Retriever:
     _TOKEN_RE = re.compile(r"[a-zA-Zа-яА-Я0-9_]+")
@@ -150,7 +153,12 @@ class Retriever:
         if ranked:
             return ranked
 
-        top = candidates[0] if candidates else scored_docs[0]
+        all_docs = candidates + scored_docs
+        if not all_docs:
+            logger.warning("No documents found in retrieval")
+            return []
+
+        top = all_docs[0]
         return [{"name": top["name"], "score": round(float(top["score"]), 3), "text": top["text"]}]
 
     def _load_docs(self) -> list[dict[str, Any]]:

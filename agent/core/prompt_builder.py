@@ -1,11 +1,27 @@
 from pathlib import Path
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class PromptBuilder:
     def __init__(self) -> None:
         prompts_dir = Path(__file__).resolve().parent / "prompts"
-        self.system_prompt = (prompts_dir / "system_lua_ru_en.txt").read_text(encoding="utf-8")
-        self.refine_prompt = (prompts_dir / "refine_from_errors.txt").read_text(encoding="utf-8")
+        system_file = prompts_dir / "system_lua_ru_en.txt"
+        refine_file = prompts_dir / "refine_from_errors.txt"
+
+        self.system_prompt = ""
+        self.refine_prompt = ""
+
+        if system_file.exists():
+            self.system_prompt = system_file.read_text(encoding="utf-8")
+        else:
+            logger.warning(f"Prompt file not found: {system_file}")
+
+        if refine_file.exists():
+            self.refine_prompt = refine_file.read_text(encoding="utf-8")
+        else:
+            logger.warning(f"Prompt file not found: {refine_file}")
 
     def build_generation_prompt(
         self,
