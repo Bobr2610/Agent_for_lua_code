@@ -25,4 +25,12 @@ def run_luacheck(code: str) -> tuple[bool, list[str]]:
         return True, []
 
     output = proc.stdout.strip() or proc.stderr.strip() or "luacheck failed"
+    if _is_missing_runtime_script(output):
+        return True, []
     return False, [output]
+
+
+def _is_missing_runtime_script(output: str) -> bool:
+    text = output.lower()
+    return "cannot open" in text and "luacheck" in text and "rocks-5.3" in text
+

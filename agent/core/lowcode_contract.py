@@ -17,15 +17,24 @@ class LowCodeContract:
         # Preferred format: JSON with lua{...}lua as value.
         json_payload = self._try_parse_json(text)
         if isinstance(json_payload, dict):
+            nested = self._extract_lua_from_obj(json_payload)
+            if nested is not None:
+                return nested
             for key, value in json_payload.items():
                 if isinstance(value, str):
                     wrapped = self._extract_from_wrapper(value)
                     if wrapped is not None:
+                        normalized = self._normalize_wrapped_code(wrapped, key)
+                        if normalized is not None:
+                            return normalized
                         return wrapped.strip(), key
 
         # Fallback: raw wrapper in plain text.
         wrapped = self._extract_from_wrapper(text)
         if wrapped is not None:
+            normalized = self._normalize_wrapped_code(wrapped, None)
+            if normalized is not None:
+                return normalized
             return wrapped.strip(), None
 
         # Fallback: plain Lua code.
@@ -53,3 +62,26 @@ class LowCodeContract:
         if not m:
             return None
         return m.group("code")
+
+    def _normalize_wrapped_code(self, wrapped: str, key_name: str | None) -> tuple[str, str | None] | None:
+        # Some models return lua{{"key":{"lua":"..."}}}lua; recover inner Lua safely.
+        obj = self._try_parse_json(wrapped.strip())
+        if isinstance(obj, dict):
+            nested = self._extract_lua_from_obj(obj)
+            if nested is not None:
+                code, nested_key = nested
+                return code, nested_key or key_name
+        return None
+
+    def _extract_lua_from_obj(self, payload: dict[str, Any]) -> tuple[str, str | None] | None:
+        direct = payload.get("lua")
+        if isinstance(direct, str) and direct.strip():
+            return direct.strip(), None
+
+        for key, value in payload.items():
+            if isinstance(value, dict):
+                lua_value = value.get("lua")
+                if isinstance(lua_value, str) and lua_value.strip():
+                    return lua_value.strip(), str(key)
+        return None
+

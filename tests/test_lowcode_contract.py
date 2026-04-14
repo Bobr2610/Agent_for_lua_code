@@ -38,6 +38,18 @@ class TestLowCodeContract(unittest.TestCase):
         self.assertEqual(code, "return wf.vars.value")
         self.assertIsNone(key)
 
+    def test_extract_from_double_braced_wrapper_with_nested_lua(self) -> None:
+        raw = (
+            '{"result":"lua{{\\n'
+            '  \\\"recallTime\\\": {\\n'
+            '    \\\"lua\\\": \\\"local recallTime = wf.initVariables.recallTime\\\\nreturn recallTime\\\"\\n'
+            '  }\\n'
+            '}}lua"}'
+        )
+        code, key = self.contract.extract_lua_code(raw)
+        self.assertEqual(key, "recallTime")
+        self.assertIn("wf.initVariables.recallTime", code)
+
     def test_build_lowcode_json_string_preserves_key(self) -> None:
         payload = self.contract.build_lowcode_json_string(
             "return wf.vars.emails[#wf.vars.emails]",

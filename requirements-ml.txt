@@ -1,0 +1,4 @@
+# Optional ML dependencies for semantic embeddings/reranking.
+# Install only when RETRIEVER_USE_EMBEDDINGS=true or RETRIEVER_USE_RERANKER=true.
+sentence-transformers==3.4.1
+
