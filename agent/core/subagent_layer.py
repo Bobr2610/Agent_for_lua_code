@@ -46,8 +46,8 @@ class SubagentLayer:
         answers: dict[str, str],
         memory_hints: list[str],
     ) -> dict:
-        gen_prompt = self.prompt_builder.build_generation_prompt(
-            user_prompt=prompt,
+        gen_prompt = self._build_generation_prompt(
+            prompt=prompt,
             language=language,
             examples=examples,
             answers=answers,
@@ -62,27 +62,27 @@ class SubagentLayer:
         }
 
     def generator_agent_stream(self, *, prompt: str, language: str, examples: list[str], answers: dict[str, str]) -> Iterator[dict]:
-        gen_prompt = self.prompt_builder.build_generation_prompt(
-            user_prompt=prompt,
+        gen_prompt = self._build_generation_prompt(
+            prompt=prompt,
             language=language,
             examples=examples,
             answers=answers,
+            memory_hints=[],
         )
-        full_text = ""
-        for chunk in self.generator.stream_generate(gen_prompt):
-            full_text += chunk
-            code, key_name = self.contract.extract_lua_code(full_text)
+        generation = self.generator.generate_with_meta(gen_prompt)
+        full_text = generation.get("text", "")
+        code, key_name = self.contract.extract_lua_code(full_text)
+        if full_text:
             yield {
                 "type": "delta",
                 "code": code,
                 "key_name": key_name,
-                "delta": chunk,
+                "delta": full_text,
             }
-        generation = {"text": full_text, "source": "model", "attempts": 1, "error": ""}
         yield {
             "type": "done",
-            "code": full_text,
-            "key_name": self.contract.extract_lua_code(full_text)[1],
+            "code": code,
+            "key_name": key_name,
             "generation": generation,
         }
 
@@ -93,3 +93,21 @@ class SubagentLayer:
             "static_ok": static_ok,
             "errors": errors,
         }
+
+    def _build_generation_prompt(
+        self,
+        *,
+        prompt: str,
+        language: str,
+        examples: list[str],
+        answers: dict[str, str],
+        memory_hints: list[str],
+    ) -> str:
+        return self.prompt_builder.build_generation_prompt(
+            user_prompt=prompt,
+            language=language,
+            examples=examples,
+            answers=answers,
+            memory_hints=memory_hints,
+        )
+

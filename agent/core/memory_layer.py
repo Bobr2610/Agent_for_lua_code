@@ -95,23 +95,23 @@ class MemoryLayer:
 
     def _build_client(self, session_id: str) -> Any | None:
         try:
-            from memlayer import Claude, Gemini, LMStudio, Ollama, OpenAI
+            from memlayer import LMStudio, Ollama
         except Exception as err:
             self._import_error = f"memory_layer: memlayer import failed: {err}"
             logger.warning(self._import_error)
             return None
 
         provider_map = {
-            "openai": OpenAI,
-            "claude": Claude,
-            "gemini": Gemini,
             "ollama": Ollama,
             "lmstudio": LMStudio,
         }
 
         provider_cls = provider_map.get(self.provider)
         if provider_cls is None:
-            self._import_error = f"memory_layer: unsupported MEMORY_PROVIDER={self.provider!r}"
+            self._import_error = (
+                f"memory_layer: unsupported MEMORY_PROVIDER={self.provider!r}; "
+                "allowed: ollama, lmstudio"
+            )
             logger.warning(self._import_error)
             return None
 

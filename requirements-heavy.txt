@@ -1,0 +1,9 @@
+# Large/slow dependencies extracted into a separate layer for Docker cache reuse.
+# These packages are the most expensive to fetch/build and rarely change.
+streamlit==1.44.1
+spacy==3.8.7
+sentence-transformers==3.4.1
+qdrant-client==1.14.2
+langchain-core==0.3.31
+nvidia-ml-py==12.570.86
+

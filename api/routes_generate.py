@@ -166,9 +166,9 @@ def generate(request: GenerateRequest) -> GenerateResponse:
         questions=result.get("questions", []),
         permission_requests=result.get("permission_requests", []),
         errors=result.get("errors", []),
-        session_id=result.get("session_id", ""),
+        session_id=result.get("session_id") or request.session_id or "ephemeral",
         iterations=result.get("iterations", 0),
-        model=result.get("model", ""),
+        model=result.get("model") or orchestrator.generator.model,
         generation=generation,
         runtime=runtime,
         validation=validation,
@@ -180,7 +180,7 @@ def generate(request: GenerateRequest) -> GenerateResponse:
 async def generate_stream(request: GenerateRequest) -> StreamingResponse:
     async def event_iter():
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             def run_sync():
                 return orchestrator.run_stream(
                     prompt=request.prompt,

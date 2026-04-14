@@ -47,7 +47,7 @@ Following industry best practices from Google Test Primer and IBM Unit Testing G
 ```python
 # Over-specifying internal calls and wire format
 def test_infinity_embeddings_implementation_details(mocker):
-    mock_post = mocker.patch("rag_engine.embedding_client.post")
+    mock_post = mocker.patch("agent.core.code_generator.httpx.Client.post")
     client = InfinityEmbeddingClient(config=load_embedding_config("infinity_qwen3_8b"))
 
     client.embed("hello world")

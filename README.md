@@ -66,13 +66,20 @@ Retriever не захардкожен: все ключевые параметр�
 
 ## Запуск через Docker
 
+### Оптимизации сборки (включены)
+
+- Multi-stage `Dockerfile`: build-инструменты (`gcc`, `make`, `luarocks`) остаются только в `builder`-слое.
+- Разделение зависимостей: тяжелые пакеты вынесены в `requirements-heavy.txt` и устанавливаются до `requirements.txt`.
+- BuildKit cache mounts для `apt` и `pip` уменьшают время повторных сборок.
+- Облегченный runtime-образ: в финальном слое только `lua5.3`, `luacheck`, venv и приложение.
+
 ### Профили запуска
 
 | Профиль | Описание | Команда |
 |---------|----------|---------|
 | `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
-| `api` | Только API сервис | `docker compose up -d` |
-| `no-ai` | API-only, без локальных Ollama/Qdrant; берет адреса из `.env` | `docker compose -f docker-compose.no-ai.yml up -d` |
+| `api` | Только API сервис | `docker compose up -d api` |
+| `no-ai` | Алиас для API-only режима | `docker compose up -d api` |
 | `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
 | `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
 
@@ -90,11 +97,31 @@ run.bat ollama   # Только модель
 ./run.sh ollama  # Только модель
 ```
 
+Для полного профиля после первого запуска загрузите модель внутрь Ollama-контейнера:
+
+```bash
+docker exec localscript-ollama ollama pull qwen2.5-coder:3b-instruct-q4_K_M
+```
+
 ### Сервисы
 
 - **API**: `http://localhost:8080`
 - **Ollama**: `http://localhost:11434`
 - **Qdrant**: `http://localhost:6333`
+
+### Проверка связности контейнеров
+
+```bash
+curl -sS http://localhost:8080/health
+curl -sS http://localhost:11434/api/tags
+curl -sS http://localhost:6333/collections
+```
+
+Проверка изнутри API-контейнера (внутренние DNS-имена compose):
+
+```bash
+docker exec localscript-api python -c "import httpx; print(httpx.get('http://ollama:11434/api/tags', timeout=10).status_code); print(httpx.get('http://qdrant:6333/collections', timeout=10).status_code)"
+```
 
 ## File-first индексация кодовой базы
 
@@ -131,11 +158,13 @@ python tools/retrieval_eval.py
 ollama pull qwen2.5-coder:3b-instruct-q4_K_M
 ```
 
-Рекомендуемые параметры для 8GB VRAM:
+Параметры для демо/проверки по ТЗ:
 
 ```bash
-ollama run qwen2.5-coder:3b-instruct-q4_K_M --num_ctx 2048 --num_predict 256
+ollama run qwen2.5-coder:3b-instruct-q4_K_M --num_ctx 4096 --num_predict 256 --batch 1
 ```
+
+В runtime API эти значения задаются через `.env`: `OLLAMA_NUM_CTX=4096`, `OLLAMA_NUM_PREDICT=256`, `OLLAMA_BATCH=1`, `OLLAMA_PARALLEL=1`.
 
 ### Производительность
 
@@ -196,6 +225,7 @@ curl -N -X POST http://localhost:8080/generate/stream \
 
 - `CONTEXT_COMPACT_MAX_CHARS` — порог длины истории для сжатия (по умолчанию `7000`)
 - `CONTEXT_COMPACT_KEEP_RECENT` — сколько последних сообщений оставлять без сжатия (по умолчанию `4`)
+- `SESSION_PERSIST_ENABLED` — включает файловое хранение сессий в `data/sessions` (по умолчанию `false`)
 
 ## Persistent Memory (MemLayer, NO Hardcode)
 
@@ -203,7 +233,7 @@ curl -N -X POST http://localhost:8080/generate/stream \
 Провайдер, модель и хранилище задаются только через `.env`, без хардкода в коде.
 
 - `MEMORY_ENABLED` — включить/выключить memory слой (`true/false`)
-- `MEMORY_PROVIDER` — провайдер MemLayer: `openai`, `claude`, `gemini`, `ollama`, `lmstudio`
+- `MEMORY_PROVIDER` — локальный провайдер MemLayer: `ollama` или `lmstudio`
 - `MEMORY_MODEL` — модель провайдера (например `gpt-4.1-mini`)
 - `MEMORY_STORAGE_PATH` — путь для персистентного хранилища памяти
 - `MEMORY_USER_ID_PREFIX` — префикс user id для изоляции сессий
@@ -223,5 +253,5 @@ curl -N -X POST http://localhost:8080/generate/stream \
 Запуск:
 
 ```bash
-python -m unittest discover -s tests -p "test_*.py"
+pytest
 ```

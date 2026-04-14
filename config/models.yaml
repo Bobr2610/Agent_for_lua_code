@@ -39,10 +39,6 @@ fallback_chain:
   - provider: "ollama"
     model: "qwen2.5-coder"
     max_vram_gb: 8
-    
-  - provider: "openai"
-    model: "gpt-4o-mini"
-    max_vram_gb: 0
 
 constraints:
   max_vram_gb: 8

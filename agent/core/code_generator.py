@@ -1,5 +1,6 @@
 import random
 import time
+import json
 from collections.abc import Iterator
 
 import httpx
@@ -36,11 +37,13 @@ class CodeGenerator:
                     resp.raise_for_status()
                     for line in resp.iter_lines():
                         if line:
-                            data = line.json() if line.startswith("{") else {}
-                            if isinstance(data, dict):
-                                chunk = data.get("response", "")
-                                if chunk:
-                                    yield chunk
+                            try:
+                                data = json.loads(line)
+                            except Exception:
+                                continue
+                            chunk = data.get("response", "") if isinstance(data, dict) else ""
+                            if chunk:
+                                yield chunk
         except Exception as e:
             yield f"-- Error streaming: {e}\n"
 

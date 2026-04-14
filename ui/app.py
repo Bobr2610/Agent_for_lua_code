@@ -17,6 +17,10 @@ if "pending_clarification" not in st.session_state:
     st.session_state.pending_clarification = []
 if "clarification_answers" not in st.session_state:
     st.session_state.clarification_answers = {}
+if "pending_permissions" not in st.session_state:
+    st.session_state.pending_permissions = []
+if "permission_replies" not in st.session_state:
+    st.session_state.permission_replies = {}
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -35,7 +39,22 @@ for msg in st.session_state.messages:
 prompt = st.chat_input("Опиши задачу (например, 'Напиши функцию факториала')...")
 
 if prompt:
-    if st.session_state.pending_clarification:
+    prompt_to_send = prompt
+    if st.session_state.pending_permissions:
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        action = st.session_state.pending_permissions.pop(0)
+        answer = prompt.strip().lower()
+        st.session_state.permission_replies[action] = "allow" if answer in {"allow", "yes", "y", "да"} else "deny"
+        prompt_to_send = st.session_state.last_prompt
+        if st.session_state.pending_permissions:
+            next_action = st.session_state.pending_permissions[0]
+            with st.chat_message("assistant"):
+                st.markdown(f"Требуется разрешение для `{next_action}`. Ответь `allow` или `deny`.")
+            st.session_state.messages.append(
+                {"role": "assistant", "content": f"Требуется разрешение для `{next_action}`. Ответь `allow` или `deny`."}
+            )
+            st.stop()
+    elif st.session_state.pending_clarification:
         # Treat as an answer to clarification instead
         st.session_state.messages.append({"role": "user", "content": prompt})
         
@@ -68,7 +87,8 @@ if prompt:
                 payload = {
                     "prompt": prompt_to_send,
                     "session_id": st.session_state.session_id,
-                    "clarification_answers": st.session_state.clarification_answers
+                    "clarification_answers": st.session_state.clarification_answers,
+                    "permission_replies": st.session_state.permission_replies,
                 }
                 
                 resp = requests.post(f"{API_URL}/generate", json=payload, timeout=120)
@@ -82,6 +102,14 @@ if prompt:
                             q = st.session_state.pending_clarification[0]
                             st.markdown(f"Требуется уточнение: {q}")
                             st.session_state.messages.append({"role": "assistant", "content": f"Требуется уточнение: {q}"})
+                    elif data.get("status") == "need_permission":
+                        st.session_state.pending_permissions = data.get("permission_requests", [])
+                        st.session_state.permission_replies = {}
+                        if st.session_state.pending_permissions:
+                            action = st.session_state.pending_permissions[0]
+                            ask_text = f"Требуется разрешение для `{action}`. Ответь `allow` или `deny`."
+                            st.markdown(ask_text)
+                            st.session_state.messages.append({"role": "assistant", "content": ask_text})
                     else:
                         code = data.get("code")
                         iterations = data.get("iterations", 0)
@@ -93,7 +121,8 @@ if prompt:
                         
                         # Metrics Extraction
                         metrics = data.get("metrics", {})
-                        latency = metrics.get("p95_latency_ms")
+                        runtime = data.get("runtime", {})
+                        latency = metrics.get("p95_latency_ms", runtime.get("latency_ms"))
                         vram = metrics.get("peak_vram_mb")
                         
                         caption_parts = []

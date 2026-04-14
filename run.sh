@@ -15,9 +15,9 @@ case "$1" in
     echo "API запущен: http://localhost:8080"
     ;;
   no-ai)
-    docker compose -f docker-compose.no-ai.yml up -d
+    docker compose up -d api
     echo ""
-    echo "API запущен без локального ИИ: http://localhost:8080"
+    echo "Запущен только API: http://localhost:8080"
     ;;
   ollama)
     docker compose --profile ollama up -d
@@ -50,7 +50,7 @@ case "$1" in
     echo "Команды:"
     echo "  full     - Полный стек: API + Ollama + Qdrant"
     echo "  api      - Только API сервис"
-    echo "  no-ai    - API сервис без локального Ollama/Qdrant"
+    echo "  no-ai    - Только API сервис"
     echo "  ollama   - Только Ollama модель"
     echo "  qdrant   - Только Qdrant векторная БД"
     echo "  stop     - Остановить все контейнеры"

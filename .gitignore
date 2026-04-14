@@ -28,9 +28,8 @@ build/
 logs/
 
 # Data
-data/
-sessions/
-*.json
+data/sessions/*.json
+!data/sessions/.gitkeep
 
 # Docs (keep structure, ignore generated)
 Documentation/*.pdf

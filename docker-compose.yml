@@ -1,36 +1,59 @@
 services:
   api:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: localscript-api
+    restart: unless-stopped
     env_file:
       - ${ENV_FILE:-.env}
     ports:
       - "8080:8080"
     networks:
       - internal_net
-    profiles:
-      - api
-      - full
     environment:
       - OLLAMA_BASE_URL=http://ollama:11434
       - RETRIEVER_QDRANT_URL=http://qdrant:6333
+    depends_on:
+      ollama:
+        condition: service_healthy
+        required: false
+      qdrant:
+        condition: service_started
+        required: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   ollama:
     image: ollama/ollama:latest
     container_name: localscript-ollama
+    restart: unless-stopped
     profiles:
       - ollama
       - full
     networks:
       - internal_net
+    ports:
+      - "11434:11434"
     env_file:
       - ${ENV_FILE:-.env}
     volumes:
       - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
 
   qdrant:
     image: qdrant/qdrant:v1.14.1
     container_name: localscript-qdrant
+    restart: unless-stopped
     profiles:
       - qdrant
       - full

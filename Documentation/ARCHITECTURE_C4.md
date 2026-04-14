@@ -109,57 +109,43 @@ flowchart TB
  - `api/routes_generate.py` — реализует контракт `POST /generate` и `POST /generate/stream`
  - валидирует входные данные, управляет сессией
 
-2. `rag_engine/api` (слой API внутри rag_engine):
- - `rag_engine/api/routes_generate.py` — содержит логику генерации с GPUMonitor
- - `rag_engine/api/schemas.py` — схемы запросов/ответов
- - использует тот же `AgentOrchestrator`
-
-3. `agent` (Python orchestrator в `agent/core/`):
+2. `agent` (Python orchestrator в `agent/core/`):
  - логика агентного цикла
- - роутинг между этапами Clarify → Retrieve → Generate → Validate → Refine
- - все компоненты агента в `agent/core/` (следует паттерну cmw-rag)
+ - роутинг между этапами Clarify -> Retrieve -> Generate -> Validate -> Refine
+ - все компоненты агента в `agent/core/`
 
-4. `rag_engine` (вспомогательные модули):
- - `rag_engine/retrieval/` — Retriever с гибридным поиском
- - `rag_engine/llm/` — LLM менеджер, agent_factory, middleware, compression
- - `rag_engine/kb/` — Knowledge base, vector store (Qdrant), templates
- - `rag_engine/validator/` — валидация через luac/luacheck
- - `rag_engine/config/` — настройки, models.yaml, lua_tasks.yaml
-
-5. `ollama` (Docker-сервис):
- - локальная LLM
- - работает на GPU
- - без внешних API
-
-6. `qdrant` (Docker-сервис):
- - векторная база данных для плотного поиска
- - используется для file-first индексации кодовой базы
-
-7. `validator` (отдельный Python-пакет):
+3. `validator` (отдельный Python-пакет):
   - синтаксическая проверка (`luac -p`)
   - статический анализ (`luacheck`, если включен)
   - форматированный ответ об ошибках
 
-8. `kb` (локальные шаблоны):
+4. `ollama` (Docker-сервис):
+ - локальная LLM
+ - работает на GPU
+ - без внешних API
+
+5. `qdrant` (Docker-сервис):
+ - векторная база данных для плотного поиска
+ - используется для file-first индексации кодовой базы
+
+6. `kb` (локальные шаблоны):
   - набор Lua-шаблонов в `kb/templates/`
   - локальный индекс (Qdrant для векторного поиска)
   - также включает `kb/vector_docs/` с документацией для векторизации (lua_complete_guide.md)
 
-9. `ui` (опционально):
+7. `ui` (опционально):
   - демо-интерфейс для питча
   - может работать поверх того же API
-  - Gradio интерфейс в `rag_engine/ui/gradio_app.py`
+  - Streamlit интерфейс в `ui/app.py`
 
 ```mermaid
 flowchart LR
     U[User Browser or CLI] --> API[API Container FastAPI 8080]
     API --> AG[Agent Container Orchestrator]
     AG --> OLL[Ollama Container 11434 GPU]
-    AG --> RAG[rag_engine Container]
-    RAG --> KB[KB + Templates + Retriever]
-    RAG --> QDR[Qdrant Container 6333]
+    AG --> KB[KB + Templates + Retriever]
+    KB --> QDR[Qdrant Container 6333]
     AG --> VAL[Validator Container Lua tools]
-    API --> RAGAPI[rag_engine API Route]
 ```
 
 ### Docker Compose профили запуска
@@ -167,7 +153,7 @@ flowchart LR
 | Профиль | Описание | Команда |
 |---------|----------|---------|
 | `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
-| `api` | Только API сервис | `docker compose up -d` |
+| `api` | Только API сервис | `docker compose up -d api` |
 | `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
 | `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
 
@@ -181,7 +167,7 @@ docker compose up --build
 
 ## 5. C4 Level 3 — Components (внутри Agent Container)
 
-> **Важно**: Все компоненты агента находятся в `agent/core/`. API layer использует `rag_engine/api/` для маршрутизации.
+> **Важно**: Все компоненты агента находятся в `agent/core/`. API слой использует маршруты из `api/`.
 
 ### Основные компоненты в agent/core/
 
@@ -197,7 +183,7 @@ docker compose up --build
  - хранит вопросы и ответы по сессии
  - возвращает статус `need_clarification`
 
-4. `Retriever` (также в `rag_engine/retrieval/retriever.py`)
+4. `Retriever` (в `agent/core/retriever.py`)
  - находит релевантные локальные Lua-примеры
  - гибридный поиск: lexical + spaCy + BGE embeddings + BGE reranker
  - file-first индексация кодовой базы через Qdrant
@@ -295,56 +281,6 @@ mts-true-tech/
         system_lua_ru_en.txt
         clarify.txt
         refine_from_errors.txt
-  rag_engine/
-    api/
-      __init__.py
-      main.py
-      app.py
-      routes.py
-      routes_generate.py         # Async SSE endpoint с run_in_executor()
-      schemas.py
-      stream_helpers.py
-    config/
-      __init__.py
-      settings.py
-      models.yaml
-      lua_tasks.yaml
-    kb/
-      __init__.py
-      vector_store/
-        qdrant_client.py
-      retriever/
-        synonyms.json
-        ignore_dirs.txt
-      templates/
-        *.lua
-      ingest.py
-    llm/
-      __init__.py
-      llm_manager.py
-      agent_factory.py
-      fallback.py
-      schemas.py
-      prompts.py
-      middleware.py
-      compression.py
-      tools/
-        analyse_user_request.py
-    retrieval/
-      retriever.py
-    validator/
-      validator_service.py
-      runners/
-        run_luac.py
-        run_luacheck.py
-    utils/
-      context_tracker.py
-    ui/
-      app.py
-      gradio_app.py
-    tools/
-      retrieval_eval.py
-    tests/
   validator/
     validator_service.py
     runners/
@@ -365,7 +301,7 @@ mts-true-tech/
     fallback.py
     schemas.py
     prompts.py
-    llm_manager.py             # LLM менеджер (дублирует rag_engine/llm)
+    llm_manager.py
     tools/
       analyse_user_request.py
   utils/
@@ -380,11 +316,10 @@ mts-true-tech/
 Назначение модулей:
 - `api/` — внешний контракт и транспорт (FastAPI)
 - `agent/core/` — бизнес-логика агентности, оркестратор с SSE streaming
-- `rag_engine/` — RAG-движок, LLM менеджмент, retrieval, KB
-- `validator/` — проверка Lua-кода (дублирует rag_engine/validator)
+- `validator/` — проверка Lua-кода
 - `kb/` — Knowledge base, шаблоны, документация для векторизации
-- `llm/` — LLM менеджер (дублирует rag_engine/llm)
-- `ui/` — слой демонстрации (Gradio)
+- `llm/` — LLM менеджер
+- `ui/` — слой демонстрации (Streamlit)
 - `tests/` — тесты (pytest)
 
 ---
@@ -456,7 +391,7 @@ stateDiagram-v2
 
 ### Основные endpoints
 
-#### POST /generate (из `api/routes_generate.py` и `rag_engine/api/routes_generate.py`)
+#### POST /generate (из `api/routes_generate.py`)
 
 Вход:
 

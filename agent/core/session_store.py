@@ -10,7 +10,14 @@ from uuid import uuid4
 logger = logging.getLogger(__name__)
 
 DATA_DIR = os.environ.get("SESSION_DATA_DIR", "./data/sessions")
-os.makedirs(DATA_DIR, exist_ok=True)
+SESSION_PERSIST_ENABLED = os.environ.get("SESSION_PERSIST_ENABLED", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+if SESSION_PERSIST_ENABLED:
+    os.makedirs(DATA_DIR, exist_ok=True)
 
 @dataclass
 class SessionState:
@@ -33,6 +40,8 @@ class SessionStore:
         return os.path.join(DATA_DIR, f"{sid}.json")
 
     def _load(self, sid: str) -> SessionState | None:
+        if not SESSION_PERSIST_ENABLED:
+            return None
         path = self._file_path(sid)
         if os.path.exists(path):
             try:
@@ -46,6 +55,8 @@ class SessionStore:
         return None
 
     def save(self, session_id: str) -> None:
+        if not SESSION_PERSIST_ENABLED:
+            return
         with self._lock:
             state = self._sessions.get(session_id)
             if state:
@@ -67,13 +78,13 @@ class SessionStore:
                     self._sessions[sid] = loaded
                 else:
                     self._sessions[sid] = SessionState()
-                    # Initial save
-                    path = self._file_path(sid)
-                    try:
-                        with open(path, "w", encoding="utf-8") as f:
-                            json.dump(asdict(self._sessions[sid]), f, ensure_ascii=False, indent=2)
-                    except OSError as e:
-                        logger.error("Failed to create session %s: %s", sid, e)
-                    except Exception as e:
-                        logger.error("Unexpected error creating session %s: %s", sid, e)
+                    if SESSION_PERSIST_ENABLED:
+                        path = self._file_path(sid)
+                        try:
+                            with open(path, "w", encoding="utf-8") as f:
+                                json.dump(asdict(self._sessions[sid]), f, ensure_ascii=False, indent=2)
+                        except OSError as e:
+                            logger.error("Failed to create session %s: %s", sid, e)
+                        except Exception as e:
+                            logger.error("Unexpected error creating session %s: %s", sid, e)
             return sid, self._sessions[sid]

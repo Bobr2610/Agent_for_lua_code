@@ -1,5 +1,6 @@
 from pathlib import Path
 import logging
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +30,9 @@ class PromptBuilder:
         language: str,
         examples: list[str],
         answers: dict[str, str],
-        memory_hints: list[str],
+        memory_hints: Optional[list[str]] = None,
     ) -> str:
+        memory_hints = memory_hints or []
         examples_block = "\n\n".join(f"Example #{i + 1}:\n{ex}" for i, ex in enumerate(examples))
         answers_block = "\n".join(f"- {k}: {v}" for k, v in answers.items())
         memory_block = "\n".join(f"- {item}" for item in memory_hints)
