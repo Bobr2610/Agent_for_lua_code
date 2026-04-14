@@ -23,9 +23,8 @@ services:
       - full
     networks:
       - internal_net
-    environment:
-      - OLLAMA_NUM_CTX=2048
-      - OLLAMA_NUM_PREDICT=256
+    env_file:
+      - ${ENV_FILE:-.env}
     volumes:
       - ollama_data:/root/.ollama
 
