@@ -1,4 +1,5 @@
 import gradio as gr
+import json
 import logging
 import asyncio
 
@@ -19,15 +20,16 @@ async def chat_fn(message: str, history: list[list[str]]) -> tuple[str, list[lis
     full_response = ""
     
     async for event in generate_chat_response(message, history_formatted):
-        import json
         try:
             data = json.loads(event.replace("data: ", ""))
             if "text" in data:
                 full_response += data["text"]
             elif "error" in data:
                 full_response += f"\n[Error: {data['error']}]"
+        except json.JSONDecodeError as e:
+            logger.warning(f"Failed to parse SSE event: {e}")
         except Exception as e:
-            pass  # noqa: S110
+            logger.error(f"Error processing SSE event: {e}")
     
     history.append([message, full_response])
     return "", history
