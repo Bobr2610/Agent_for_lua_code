@@ -70,8 +70,16 @@ Retriever не захардкожен: все ключевые параметр�
 
 - Multi-stage `Dockerfile`: build-инструменты (`gcc`, `make`, `luarocks`) остаются только в `builder`-слое.
 - Разделение зависимостей: тяжелые пакеты вынесены в `requirements-heavy.txt` и устанавливаются до `requirements.txt`.
+- Опциональный ML-слой: `requirements-ml.txt` (включает `sentence-transformers`) ставится только при `INSTALL_ML=true`.
 - BuildKit cache mounts для `apt` и `pip` уменьшают время повторных сборок.
 - Облегченный runtime-образ: в финальном слое только `lua5.3`, `luacheck`, venv и приложение.
+
+По умолчанию `docker compose build` собирает быстрый профиль без ML-зависимостей.
+Если нужны embeddings/reranker внутри контейнера:
+
+```bash
+INSTALL_ML=true docker compose build api
+```
 
 ### Профили запуска
 

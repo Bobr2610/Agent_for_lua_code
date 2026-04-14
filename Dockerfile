@@ -3,7 +3,10 @@ FROM python:3.11-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=180
+
+ARG INSTALL_ML=false
 
 WORKDIR /app
 
@@ -24,11 +27,15 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements-heavy.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r requirements-heavy.txt
+    pip install --prefer-binary --retries 20 -r requirements-heavy.txt
+
+COPY requirements-ml.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    if [ "$INSTALL_ML" = "true" ]; then pip install --prefer-binary --retries 20 -r requirements-ml.txt; fi
 
 COPY requirements.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r requirements.txt
+    pip install --prefer-binary --retries 20 -r requirements.txt
 
 FROM python:3.11-slim AS runtime
 
