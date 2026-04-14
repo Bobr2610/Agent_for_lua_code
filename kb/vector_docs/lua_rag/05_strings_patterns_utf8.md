@@ -22,6 +22,10 @@ Quantifiers:
 - `-` zero or more (non-greedy)
 - `?` optional
 
+Other official pattern items:
+- `%bxy` balanced pair (e.g., parentheses)
+- `%f[set]` frontier pattern (boundary match)
+
 Captures:
 ```lua
 local user, domain = string.match(email, "^([^@]+)@(.+)$")
@@ -55,6 +59,16 @@ Escape with `%` when matching literally.
 Example:
 ```lua
 local dot = string.match("a.b", "a%.b")
+```
+
+Balanced parentheses content:
+```lua
+local inner = string.match("f(a(b)c)", "%b()")
+```
+
+Frontier example (whole-word like boundary):
+```lua
+local found = string.match("id=42 user", "%f[%a]user%f[^%a]")
 ```
 
 ## 4. UTF-8 caveats

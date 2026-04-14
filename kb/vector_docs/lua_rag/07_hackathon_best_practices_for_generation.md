@@ -1,4 +1,4 @@
-# Hackathon Best Practices: Lua Generation for LocalScript RAG
+# Best Practices: Lua Generation for RAG
 
 This file is optimized for retrieval in your pipeline.
 

@@ -47,8 +47,19 @@ Determinism note:
 ## 5. utf8 library
 
 Use for Unicode-aware operations:
-- `utf8.len`, `utf8.sub` equivalent patterns via offsets
-- `utf8.codes`, `utf8.codepoint`
+- `utf8.len`, `utf8.codes`, `utf8.codepoint`, `utf8.offset`, `utf8.char`
+- Note: Lua stdlib has no `utf8.sub`; slicing is usually done with offsets.
+
+Example UTF-8 safe prefix by codepoints:
+```lua
+local function utf8_prefix(s, n)
+  local i = utf8.offset(s, n + 1)
+  if i then
+    return string.sub(s, 1, i - 1)
+  end
+  return s
+end
+```
 
 ## 6. os/io/debug/package libraries
 
@@ -56,6 +67,9 @@ For hackathon runtime safety, generated scripts should minimize usage of:
 - `os.execute`, `io.popen`, debug hooks
 
 Prefer pure-data transformations over side effects.
+
+Also avoid dynamic module loading unless required:
+- `load`, `loadfile`, `dofile`, custom `package.searchers`
 
 ## 7. Coroutine library
 

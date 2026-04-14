@@ -1,6 +1,6 @@
-# Lua Docs Pack for RAG (Hackathon Edition)
+# Lua Docs Pack for RAG
 
-Purpose: high-signal retrieval documents for Lua code generation in LocalScript hackathon tasks.
+Purpose: high-signal retrieval documents for Lua code generation.
 
 Primary official sources:
 - https://www.lua.org/docs.html
@@ -26,6 +26,11 @@ Core topic map:
 - 05_strings_patterns_utf8.md
 - 06_errors_debugging_safety.md
 - 07_hackathon_best_practices_for_generation.md
+- 08_complete_syntax_grammar_map.md
+- 09_version_compatibility_53_54_55.md
+- 10_metatables_and_metamethods_reference.md
+- 11_modules_require_and_package.md
+- 12_official_manual_sections_index.md
 
 Retrieval keywords:
 - lua syntax, lexical conventions, expressions, precedence, statements
@@ -33,3 +38,6 @@ Retrieval keywords:
 - table library, string library, math library, utf8
 - pcall, xpcall, error handling, stack trace
 - deterministic lua, lowcode output, no jsonpath, wf.vars
+- complete syntax grammar, chunk block stat retstat
+- compatibility lua 5.3 5.4 5.5
+- require package.path package.cpath package.searchers
