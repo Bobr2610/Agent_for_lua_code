@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        INSTALL_ML: ${INSTALL_ML:-false}
     container_name: localscript-api
     restart: unless-stopped
     env_file:
