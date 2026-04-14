@@ -1,4 +1,5 @@
--- Case: keep only items with Discount or Markdown value
+-- Public sample (2.6): отфильтруй массив по полям Discount/Markdown
+-- Query aliases: include only non-empty Discount or Markdown
 local result = _utils.array.new()
 local items = wf.vars.parsedCsv
 

@@ -44,6 +44,14 @@ python -m spacy download ru_core_news_md
 uvicorn api.main:app --reload --host 0.0.0.0 --port 8080
 ```
 
+5. Запустите UI:
+
+```bash
+streamlit run ui/app.py
+```
+
+UI будет доступен по адресу `http://127.0.0.1:8501`.
+
 ## Настройки Retriever (CPU-first)
 
 Retriever не захардкожен: все ключевые параметры вынесены в `.env`.

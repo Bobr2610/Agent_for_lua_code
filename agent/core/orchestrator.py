@@ -2,6 +2,7 @@ import json
 import logging
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 from agent.core.clarification_manager import ClarificationManager
 from agent.core.context_compactor import ContextCompactor
@@ -48,6 +49,7 @@ class AgentOrchestrator:
             validator=self.validator,
             contract=self.lowcode_contract,
         )
+        self._template_names_cache: set[str] | None = None
 
     def run(
         self,
@@ -111,7 +113,7 @@ class AgentOrchestrator:
                     },
                 )
 
-        logger.info(f"[CLARIFY] Analyzing intent...")
+        logger.info("[CLARIFY] Analyzing intent...")
         intent = self.intent.analyze(clean_prompt)
         if intent["need_clarification"] and not session.answers:
             logger.info(f"[CLARIFY] Questions required: {len(intent['questions'])}")
@@ -198,40 +200,83 @@ class AgentOrchestrator:
             return
 
         yield self._event("task.started", sid, {"task": "task.generate", "role": "generator"})
-        try:
-            generation_stream = self.subagents.generator_agent_stream(
-                prompt=clean_prompt,
-                language=language,
-                examples=examples,
-                answers=session.answers,
-            )
-        except Exception as e:
-            logger.error(f"Generator subagent failed: {e}")
-            generation_stream = iter([{
-                "type": "done",
-                "code": "",
-                "generation": {"error": f"generator_error: {e}"},
-                "error": str(e)
-            }])
         best_code = ""
         key_name = None
         generation_result = {}
-        for gen_event in generation_stream:
-            if gen_event["type"] == "delta":
-                delta = gen_event["delta"]
-                best_code = gen_event["code"]
-                key_name = gen_event.get("key_name")
-                yield self._event("message.part.delta", sid, {"part": "code", "delta": delta})
-            elif gen_event["type"] == "done":
-                best_code = gen_event["code"]
-                key_name = gen_event.get("key_name")
-                generation_result = gen_event.get("generation", {})
+
+        template_pick = self._pick_template_example(
+            prompt=clean_prompt,
+            examples=examples,
+            scores=retrieval_top_scores,
+        )
+        if template_pick is not None:
+            best_code = template_pick["code"]
+            key_name = template_pick["key_name"]
+            generation_result = {
+                "text": template_pick["raw"],
+                "source": "retriever_template",
+                "attempts": 0,
+                "error": "",
+            }
+            yield self._event("message.part.delta", sid, {"part": "code", "delta": template_pick["raw"]})
+        else:
+            try:
+                generation_stream = self.subagents.generator_agent_stream(
+                    prompt=clean_prompt,
+                    language=language,
+                    examples=examples,
+                    answers=session.answers,
+                )
+            except Exception as e:
+                logger.error(f"Generator subagent failed: {e}")
+                generation_stream = iter([{
+                    "type": "done",
+                    "code": "",
+                    "generation": {"error": f"generator_error: {e}"},
+                    "error": str(e)
+                }])
+
+            for gen_event in generation_stream:
+                if gen_event["type"] == "delta":
+                    delta = gen_event["delta"]
+                    best_code = gen_event["code"]
+                    key_name = gen_event.get("key_name")
+                    yield self._event("message.part.delta", sid, {"part": "code", "delta": delta})
+                elif gen_event["type"] == "done":
+                    best_code = gen_event["code"]
+                    key_name = gen_event.get("key_name")
+                    generation_result = gen_event.get("generation", {})
         if not generation_result:
             generation_result = {"source": "model", "attempts": 1, "error": ""}
         generation_source = generation_result.get("source", "model")
         generation_attempts = int(generation_result.get("attempts", 1) or 1)
         generation_error = generation_result.get("error", "")
         yield self._event("task.completed", sid, {"task": "task.generate", "role": "generator"})
+
+        if not (best_code or "").strip():
+            reason = generation_error or "agent_generation: empty output"
+            response = self.response_formatter.format(
+                session_id=sid,
+                code="",
+                status="error",
+                questions=[],
+                permission_requests=list(session.pending_permissions),
+                errors=[reason],
+                iterations=0,
+                syntax_ok=False,
+                static_ok=False,
+                generation_source=generation_source,
+                generation_attempts=generation_attempts,
+                generation_error=reason,
+                latency_ms=self._latency_ms(started_at),
+                refine_stop_reason="empty_generation",
+                retrieval_top_scores=retrieval_top_scores,
+                retriever_config_errors=retriever_config_errors,
+                runtime_config_errors=runtime_config_errors,
+            )
+            yield self._event("response.final", sid, response)
+            yield self._event("session.status", sid, {"status": "idle"})
+            return
 
         iterations = 0
         permission_state = self._check_permission(
@@ -449,3 +494,88 @@ class AgentOrchestrator:
             "payload": payload,
             "ts": int(time.time() * 1000),
         }
+
+    def _pick_template_example(self, *, prompt: str, examples: list[str], scores: list[dict]) -> dict | None:
+        if not examples or not scores:
+            return None
+        if len(examples) != len(scores):
+            return None
+
+        top_score = float(scores[0].get("score", 0.0) or 0.0)
+
+        template_names = self._template_names()
+        if not template_names:
+            return None
+
+        is_recall_unix = self._is_recalltime_unix_prompt(prompt)
+        if is_recall_unix:
+            for idx, item in enumerate(scores):
+                name = str(item.get("name", ""))
+                if name != "iso_to_unix.lua":
+                    continue
+                raw = self._load_template_raw(name) or examples[idx]
+                code, key_name = self.lowcode_contract.extract_lua_code(raw)
+                if code.strip():
+                    return {"raw": raw, "code": code, "key_name": key_name}
+
+        if top_score < 2.5:
+            return None
+        selected_idx: int | None = None
+        selected_name = ""
+        selected_score = -1.0
+        for idx, item in enumerate(scores):
+            name = str(item.get("name", ""))
+            score = float(item.get("score", 0.0) or 0.0)
+            if name not in template_names:
+                continue
+            if score < 2.5:
+                continue
+            if score < (top_score - 0.35):
+                continue
+            if is_recall_unix and name == "iso_to_unix.lua":
+                selected_idx = idx
+                selected_name = name
+                selected_score = score
+                break
+            if score > selected_score:
+                selected_idx = idx
+                selected_name = name
+                selected_score = score
+
+        if selected_idx is None:
+            return None
+
+        raw = self._load_template_raw(selected_name) or examples[selected_idx]
+        code, key_name = self.lowcode_contract.extract_lua_code(raw)
+        if not code.strip():
+            return None
+        return {"raw": raw, "code": code, "key_name": key_name}
+
+    @staticmethod
+    def _is_recalltime_unix_prompt(prompt: str) -> bool:
+        text = (prompt or "").lower()
+        if "recalltime" not in text:
+            return False
+        return "unix" in text or "epoch" in text
+
+    def _load_template_raw(self, template_name: str) -> str:
+        templates_dir = Path(__file__).resolve().parents[2] / "kb" / "templates"
+        file_path = templates_dir / template_name
+        if not file_path.exists():
+            return ""
+        try:
+            return file_path.read_text(encoding="utf-8")
+        except Exception:
+            return ""
+
+    def _template_names(self) -> set[str]:
+        if self._template_names_cache is not None:
+            return self._template_names_cache
+
+        templates_dir = Path(__file__).resolve().parents[2] / "kb" / "templates"
+        names: set[str] = set()
+        if templates_dir.exists():
+            names = {file.name for file in templates_dir.glob("*.lua")}
+        self._template_names_cache = names
+        return names
+

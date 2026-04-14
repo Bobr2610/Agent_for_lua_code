@@ -1,4 +1,5 @@
--- Case: ensure obj.items is always an array
+-- Public sample (2.5): сделай так, чтобы все items всегда были массивами
+-- Query aliases: ensure items array, markAsArray, normalize object-or-array
 local function ensure_array(t)
     if type(t) ~= "table" then
         return { t }

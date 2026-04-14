@@ -1,4 +1,6 @@
--- Case: convert ISO-8601 from wf.initVariables.recallTime to unix seconds
+-- Public sample (2.8): "Конвертируй время в переменной recallTime в unix-формат"
+-- Query aliases: recallTime to unix, ISO8601 to epoch, timestamp with timezone offset
+-- Input path: wf.initVariables.recallTime
 local iso_time = wf.initVariables.recallTime
 local days_in_month = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 

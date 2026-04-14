@@ -10,7 +10,7 @@ ARG INSTALL_ML=false
 
 WORKDIR /app
 
-RUN --mount=type=cache,target=/var/cache/apt \
+RUN --mount=type=cache,target=/var/cache/apt,id=apt-builder,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     bash \
     gcc \
@@ -46,7 +46,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN --mount=type=cache,target=/var/cache/apt \
+RUN --mount=type=cache,target=/var/cache/apt,id=apt-runtime,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     bash \
     lua5.3 \

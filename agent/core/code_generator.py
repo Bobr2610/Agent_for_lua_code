@@ -91,9 +91,9 @@ class CodeGenerator:
                 last_error = str(err)
                 break
 
-        # Fallback keeps API usable for local development without Ollama.
+        # Return metadata-only fallback without fabricated Lua code.
         return {
-            "text": "-- Ollama unavailable, fallback template\nfunction solve(input)\n  return input\nend",
+            "text": "",
             "source": "fallback",
             "attempts": attempts,
             "error": last_error,

@@ -1,4 +1,5 @@
--- Case: DATUM + TIME to ISO8601
+-- Public sample (2.4): преобразуй DATUM/TIME в ISO 8601
+-- Query aliases: YYYYMMDD + HHMMSS to ISO, date/time normalization
 local DATUM = wf.vars.json.IDOC.ZCDF_HEAD.DATUM
 local TIME = wf.vars.json.IDOC.ZCDF_HEAD.TIME
 

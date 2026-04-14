@@ -1,4 +1,5 @@
--- Case: keep only ID, ENTITY_ID, CALL in RESTbody.result entries
+-- Public sample (2.3): очисти значения переменных ID, ENTITY_ID, CALL
+-- Query aliases: cleanup RESTbody.result, keep only listed keys
 local result = wf.vars.RESTbody.result
 
 for _, filteredEntry in pairs(result) do

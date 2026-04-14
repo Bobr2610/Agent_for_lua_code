@@ -1,8 +1,80 @@
 import streamlit as st
 import requests
 import os
+import json
+import re
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8080")
+LUA_WRAPPER_RE = re.compile(r"lua\{(?P<code>[\s\S]*?)\}lua", re.IGNORECASE)
+FENCED_CODE_RE = re.compile(r"```(?:lua|json)?\s*(?P<code>[\s\S]*?)\s*```", re.IGNORECASE)
+
+
+def _extract_lua(text: str) -> str | None:
+    match = LUA_WRAPPER_RE.search(text or "")
+    if not match:
+        return None
+    return match.group("code").strip()
+
+
+def _extract_fenced_code(text: str) -> str | None:
+    match = FENCED_CODE_RE.search(text or "")
+    if not match:
+        return None
+    return match.group("code").strip()
+
+
+def _split_payload(raw_code: str) -> tuple[str | None, str | None]:
+    text = (raw_code or "").strip()
+    if not text:
+        return None, None
+
+    try:
+        payload = json.loads(text)
+    except Exception:
+        payload = None
+
+    if isinstance(payload, dict):
+        pretty_json = json.dumps(payload, ensure_ascii=False, indent=2)
+        for value in payload.values():
+            if isinstance(value, str):
+                lua_code = _extract_lua(value)
+                if lua_code:
+                    return lua_code, pretty_json
+                fenced_code = _extract_fenced_code(value)
+                if fenced_code:
+                    return fenced_code, pretty_json
+        return None, pretty_json
+
+    lua_code = _extract_lua(text)
+    if lua_code:
+        return lua_code, None
+
+    fenced_code = _extract_fenced_code(text)
+    if fenced_code:
+        return fenced_code, None
+
+    return text, None
+
+
+def _render_code_payload(raw_code: str, *, key_prefix: str) -> None:
+    try:
+        lua_code, _ = _split_payload(raw_code)
+        if lua_code:
+            st.code(lua_code, language="lua")
+        elif raw_code:
+            st.code(str(raw_code), language="lua")
+    except Exception:
+        if raw_code:
+            st.code(str(raw_code), language="lua")
+
+
+def _as_float(value) -> float | None:
+    try:
+        if value is None:
+            return None
+        return float(value)
+    except Exception:
+        return None
 
 st.set_page_config(page_title="LocalScript Demo", layout="wide")
 
@@ -22,17 +94,19 @@ if "pending_permissions" not in st.session_state:
 if "permission_replies" not in st.session_state:
     st.session_state.permission_replies = {}
 
-for msg in st.session_state.messages:
+for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
         if "code" in msg and msg["code"]:
-            st.code(msg["code"], language="lua")
+            _render_code_payload(msg["code"], key_prefix=f"history_{idx}")
         if "metrics" in msg and msg["metrics"]:
             caption_parts = []
-            if "latency" in msg["metrics"]:
-                caption_parts.append(f"Latency: {msg['metrics']['latency']:.2f} ms")
-            if "vram" in msg["metrics"]:
-                caption_parts.append(f"Peak VRAM: {msg['metrics']['vram']:.2f} MB")
+            latency_val = _as_float(msg["metrics"].get("latency"))
+            vram_val = _as_float(msg["metrics"].get("vram"))
+            if latency_val is not None:
+                caption_parts.append(f"Latency: {latency_val:.2f} ms")
+            if vram_val is not None:
+                caption_parts.append(f"Peak VRAM: {vram_val:.2f} MB")
             if caption_parts:
                 st.caption(" | ".join(caption_parts))
 
@@ -117,13 +191,13 @@ if prompt:
                         msg_str = f"Статус генерации: {data.get('status')} (Итераций исправления: {iterations})"
                         st.markdown(msg_str)
                         if code:
-                            st.code(code, language="lua")
-                        
+                            _render_code_payload(code, key_prefix=f"live_{len(st.session_state.messages)}")
+
                         # Metrics Extraction
                         metrics = data.get("metrics", {})
                         runtime = data.get("runtime", {})
-                        latency = metrics.get("p95_latency_ms", runtime.get("latency_ms"))
-                        vram = metrics.get("peak_vram_mb")
+                        latency = _as_float(metrics.get("p95_latency_ms", runtime.get("latency_ms")))
+                        vram = _as_float(metrics.get("peak_vram_mb"))
                         
                         caption_parts = []
                         if latency is not None:

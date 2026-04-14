@@ -17,6 +17,11 @@ class TestRetriever(unittest.TestCase):
         merged = "\n".join(docs)
         self.assertIn("wf.initVariables.recallTime", merged)
 
+    def test_recalltime_prompt_prefers_iso_to_unix_template_name(self) -> None:
+        scored = self.retriever.top_k_with_scores("Конвертируй время в переменной recallTime в unix-формат", k=3)
+        self.assertTrue(scored)
+        self.assertEqual(scored[0]["name"], "iso_to_unix.lua")
+
     def test_returns_scores_with_template_names(self) -> None:
         scored = self.retriever.top_k_with_scores("Из полученного списка email получи последний", k=2)
         self.assertTrue(scored)
