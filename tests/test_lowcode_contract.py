@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from agent.components.lowcode_contract import LowCodeContract
+from agent.core.lowcode_contract import LowCodeContract
 
 
 class TestLowCodeContract(unittest.TestCase):
