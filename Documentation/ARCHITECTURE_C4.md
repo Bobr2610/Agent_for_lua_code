@@ -11,11 +11,13 @@
 - не отправляет данные во внешние AI-сервисы.
 
 Система реализована с:
-- FastAPI endpoints `/generate` и `/generate/stream` (SSE)
-- Agent Orchestrator в `agent/core/orchestrator.py`
+- FastAPI endpoints `/generate` и `/generate/stream` (SSE streaming)
+- Agent Orchestrator в `agent/core/orchestrator.py` с поддержкой `run_stream()` для SSE
 - Гибридный retriever: lexical + spaCy + BGE embeddings + BGE reranker
 - Qdrant для file-first индексации кодовой базы
 - GPUMonitor для отслеживания пикового VRAM
+- Async endpoint с `run_in_executor()` для изоляции блокирующего LLM вызова
+- Timeout 900 сек для генераций до 10+ минут
 
 Ограничения LowCode (обязательные):
 - скрипт возвращается в JsonString формате `lua{...}lua` внутри JSON-объекта;
@@ -27,7 +29,8 @@
 - только локальная open-source модель через Ollama;
 - GPU 8 GB VRAM;
 - фиксированные параметры: `num_ctx=4096`, `num_predict=256`, `batch=1`, `parallel=1`;
-- пиковое потребление VRAM не больше 8 GB.
+- пиковое потребление VRAM не больше 8 GB;
+- timeout генерации 900 сек для поддержки длительных задач (до 10+ минут);
 
 ---
 
@@ -133,17 +136,19 @@ flowchart TB
  - используется для file-first индексации кодовой базы
 
 7. `validator` (отдельный Python-пакет):
- - синтаксическая проверка (`luac -p`)
- - статический анализ (`luacheck`, если включен)
- - форматированный ответ об ошибках
+  - синтаксическая проверка (`luac -p`)
+  - статический анализ (`luacheck`, если включен)
+  - форматированный ответ об ошибках
 
 8. `kb` (локальные шаблоны):
- - набор Lua-шаблонов в `rag_engine/kb/templates/`
- - локальный индекс (Chroma/FAISS fallback + Qdrant)
+  - набор Lua-шаблонов в `kb/templates/`
+  - локальный индекс (Qdrant для векторного поиска)
+  - также включает `kb/vector_docs/` с документацией для векторизации (lua_complete_guide.md)
 
 9. `ui` (опционально):
- - демо-интерфейс для питча
- - может работать поверх того же API
+  - демо-интерфейс для питча
+  - может работать поверх того же API
+  - Gradio интерфейс в `rag_engine/ui/gradio_app.py`
 
 ```mermaid
 flowchart LR
@@ -259,6 +264,8 @@ mts-true-tech/
   docker-compose.yml
   README.md
   .env.example
+  .env
+  .env.local-ai
   requirements.txt
   api/
     main.py
@@ -267,15 +274,15 @@ mts-true-tech/
   agent/
     __init__.py
     core/
-      orchestrator.py
+      orchestrator.py          # Agent Orchestrator с run_stream() для SSE
       session_store.py
-      config.py
+      config.py                 # Настройки с fallback для env variables
       request_normalizer.py
       intent_analyzer.py
-      lowcode_contract.py
+      lowcode_contract.py      # Извлечение lua{...}lua из ответа модели
       lowcode_policy.py
       clarification_manager.py
-      retriever.py
+      retriever.py              # Гибридный retriever с file-first indexing
       prompt_builder.py
       code_generator.py
       validation_orchestrator.py
@@ -294,7 +301,7 @@ mts-true-tech/
       main.py
       app.py
       routes.py
-      routes_generate.py
+      routes_generate.py         # Async SSE endpoint с run_in_executor()
       schemas.py
       stream_helpers.py
     config/
@@ -347,11 +354,18 @@ mts-true-tech/
     ingest.py
     vector_store/
       qdrant_client.py
+    templates/                 # Lua шаблоны для retrieval
+      *.lua
+    retriever/
+      synonyms.json
+      ignore_dirs.txt
+    vector_docs/               # Документация для векторизации
+      lua_complete_guide.md    # Полный Lua guide для Qdrant
   llm/
     fallback.py
     schemas.py
     prompts.py
-    llm_manager.py
+    llm_manager.py             # LLM менеджер (дублирует rag_engine/llm)
     tools/
       analyse_user_request.py
   utils/
@@ -365,12 +379,12 @@ mts-true-tech/
 
 Назначение модулей:
 - `api/` — внешний контракт и транспорт (FastAPI)
-- `agent/core/` — бизнес-логика агентности, оркестратор
+- `agent/core/` — бизнес-логика агентности, оркестратор с SSE streaming
 - `rag_engine/` — RAG-движок, LLM менеджмент, retrieval, KB
 - `validator/` — проверка Lua-кода (дублирует rag_engine/validator)
-- `kb/` — Knowledge base, шаблоны
+- `kb/` — Knowledge base, шаблоны, документация для векторизации
 - `llm/` — LLM менеджер (дублирует rag_engine/llm)
-- `ui/` — слой демонстрации
+- `ui/` — слой демонстрации (Gradio)
 - `tests/` — тесты (pytest)
 
 ---
