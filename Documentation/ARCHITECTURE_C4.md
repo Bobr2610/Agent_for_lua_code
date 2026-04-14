@@ -1,163 +1,106 @@
-# Архитектура проекта (C4) — Локальный Lua Coding Assistant
+# Архитектура проекта (C4) — LocalScript Agent
 
 ## 1. Цель решения
 
-Сделать локальную агентскую систему, которая:
-- принимает задачу на русском или английском языке;
-- генерирует рабочий Lua 5.5-код;
-- при необходимости задает уточняющие вопросы;
-- проверяет код автоматически;
-- исправляет ошибки итеративно;
-- не отправляет данные во внешние AI-сервисы.
+Система локально принимает задачу на русском или английском языке и возвращает Lua-код в LowCode-совместимом формате.
 
-Система реализована с:
-- FastAPI endpoints `/generate` и `/generate/stream` (SSE streaming)
-- Agent Orchestrator в `agent/core/orchestrator.py` с поддержкой `run_stream()` для SSE
-- Гибридный retriever: lexical + spaCy + BGE embeddings + BGE reranker
-- Qdrant для file-first индексации кодовой базы
-- GPUMonitor для отслеживания пикового VRAM
-- Async endpoint с `run_in_executor()` для изоляции блокирующего LLM вызова
-- Timeout 900 сек для генераций до 10+ минут
+Что реально реализовано в проекте:
+- FastAPI endpoints: `POST /generate` и `POST /generate/stream` (SSE).
+- Агентный цикл в `agent/core/orchestrator.py`: normalize -> clarify -> retrieve -> generate -> validate -> refine.
+- Role-based subagents через `SubagentLayer`: explorer -> generator -> validator.
+- Валидация кода через `luac -p`, `luacheck` (если установлен), плюс проверка LowCode-политики (запрет JsonPath).
+- Локальный вызов Ollama (`/api/generate`) через `httpx`.
+- Гибридный retriever с file-first индексированием и опциональным Qdrant.
+- Мониторинг пикового VRAM в API через `pynvml` (если библиотека установлена).
 
-Ограничения LowCode (обязательные):
-- скрипт возвращается в JsonString формате `lua{...}lua` внутри JSON-объекта;
-- обращения к данным только прямые, без JsonPath;
-- переменные сценария читаются через `wf.vars`;
-- входные переменные запуска читаются через `wf.initVariables`.
+Ограничения LowCode, которые поддерживаются кодом:
+- Возврат кода как JsonString с `lua{...}lua` внутри JSON-объекта.
+- Запрет JsonPath.
+- Поддержка прямого доступа к данным (`wf.vars`, `wf.initVariables`) на уровне генерации/шаблонов.
 
-Система проектируется под ограничения конкурса:
-- только локальная open-source модель через Ollama;
-- GPU 8 GB VRAM;
-- фиксированные параметры: `num_ctx=4096`, `num_predict=256`, `batch=1`, `parallel=1`;
-- пиковое потребление VRAM не больше 8 GB;
-- timeout генерации 900 сек для поддержки длительных задач (до 10+ минут);
+Важно: в runtime нет вызовов внешних AI API; генерация идет через локальный Ollama endpoint.
 
 ---
 
-## 2. Выбор модели под 8 GB VRAM
+## 2. Модель и runtime-параметры
 
-Рекомендуемая модель:
-- `qwen2.5-coder:3b-instruct-q4_K_M`
+Модель и параметры задаются через `.env`:
+- `OLLAMA_MODEL` (в `.env.example`: `qwen2.5-coder:3b-instruct-q4_K_M`)
+- `OLLAMA_NUM_CTX=4096`
+- `OLLAMA_NUM_PREDICT=256`
+- `OLLAMA_BATCH=1`
+- `OLLAMA_PARALLEL=1`
+- `OLLAMA_TIMEOUT_SEC=900`
 
-Почему:
-- стабильно помещается в лимит VRAM;
-- хорошо пишет код;
-- лучше других 3B-вариантов понимает русский язык;
-- работает на CPU без проблем.
+Дополнительно:
+- `OLLAMA_NUM_THREADS`
+- `OLLAMA_NUM_GPU_LAYERS`
 
-Команда загрузки:
+Команда загрузки модели (пример из README):
 
 ```bash
 ollama pull qwen2.5-coder:3b-instruct-q4_K_M
 ```
 
-Параметры запуска на демо:
-
-```bash
-ollama run qwen2.5-coder:3b-instruct-q4_K_M --num_ctx 2048 --num_predict 256
-```
-
-### Производительность
-
-Система поддерживает настройку через env переменные:
-
-- `OLLAMA_NUM_THREADS` — кол-во CPU потоков (0 = авто, рекомендуется 6 для Ryzen 5 2600)
-- `OLLAMA_NUM_GPU_LAYERS` — слои на GPU (0 = выкл, рекомендуется для AMD GPU)
-- `RETRIEVER_STEM_MATCH_SCORE=2.5` — вес стемминга
-- `RETRIEVER_TOKEN_MATCH_SCORE=1.25` — вес токенов
-- `RETRIEVER_BLOB_MATCH_SCORE=0.5` — вес blob
-- `RETRIEVER_EMBEDDING_USE_QUANTIZED=true` — использовать квантованные embedding через OpenVINO
-
 ---
 
 ## 3. C4 Level 1 — System Context
 
-### Назначение
-Показать границы системы: кто с ней взаимодействует и какие внешние (но локальные) сервисы участвуют.
-
 ```mermaid
 flowchart TB
-    U[Пользователь / Жюри]
-    S[Lua Coding Assistant]
+    U[Пользователь]
+    S[LocalScript Agent API]
     O[Ollama Local LLM]
-    V[Lua Validator luac or luacheck]
-    KB[Локальная база шаблонов Lua]
+    Q[Qdrant Local Vector DB]
+    F[Локальные файлы проекта и шаблоны]
 
-    U -->|HTTP запрос с задачей| S
-    S -->|JSON с lua{...}lua + уточнения + статус| U
-    S -->|Промпт генерации| O
-    O -->|Ответ модели| S
-    S -->|Проверка кода| V
-    V -->|Ошибки или OK| S
-    S -->|Поиск примеров| KB
-    KB -->|Релевантные шаблоны| S
+    U -->|HTTP POST /generate| S
+    U -->|HTTP POST /generate/stream| S
+    S -->|/api/generate| O
+    S -->|vector search optional| Q
+    S -->|file-first retrieval| F
+    S -->|JSON ответ с LowCode Lua payload| U
 ```
 
-### Что важно
-- внешний интернет не участвует в runtime;
-- все компоненты запускаются в локальном контуре;
-- безопасность обеспечивается архитектурно, а не только политиками.
+Ключевая граница системы:
+- Основная бизнес-логика (`agent/`, `validator/`, `kb/`) выполняется внутри API-приложения.
+- Ollama и Qdrant подключаются как локальные сервисы (контейнеры или локальные процессы).
 
 ---
 
 ## 4. C4 Level 2 — Containers
 
-### Контейнеры системы
+### Реальные сервисы в `docker-compose.yml`
 
-1. `api` (FastAPI):
- - `api/main.py` — точка входа FastAPI
- - `api/routes_generate.py` — реализует контракт `POST /generate` и `POST /generate/stream`
- - валидирует входные данные, управляет сессией
+1. `api` (обязательный)
+- FastAPI (`api/main.py`, `api/routes_generate.py`)
+- Внутри этого же контейнера работает агентный runtime (`agent/core/*`) и валидатор (`validator/*`)
 
-2. `agent` (Python orchestrator в `agent/core/`):
- - логика агентного цикла
- - роутинг между этапами Clarify -> Retrieve -> Generate -> Validate -> Refine
- - все компоненты агента в `agent/core/`
+2. `ollama` (опциональный профиль `ollama`/`full`)
+- локальная LLM на `11434`
 
-3. `validator` (отдельный Python-пакет):
-  - синтаксическая проверка (`luac -p`)
-  - статический анализ (`luacheck`, если включен)
-  - форматированный ответ об ошибках
-
-4. `ollama` (Docker-сервис):
- - локальная LLM
- - работает на GPU
- - без внешних API
-
-5. `qdrant` (Docker-сервис):
- - векторная база данных для плотного поиска
- - используется для file-first индексации кодовой базы
-
-6. `kb` (локальные шаблоны):
-  - набор Lua-шаблонов в `kb/templates/`
-  - локальный индекс (Qdrant для векторного поиска)
-  - также включает `kb/vector_docs/` с документацией для векторизации (lua_complete_guide.md)
-
-7. `ui` (опционально):
-  - демо-интерфейс для питча
-  - может работать поверх того же API
-  - Streamlit интерфейс в `ui/app.py`
+3. `qdrant` (опциональный профиль `qdrant`/`full`)
+- векторная БД на `6333`
 
 ```mermaid
 flowchart LR
-    U[User Browser or CLI] --> API[API Container FastAPI 8080]
-    API --> AG[Agent Container Orchestrator]
-    AG --> OLL[Ollama Container 11434 GPU]
-    AG --> KB[KB + Templates + Retriever]
-    KB --> QDR[Qdrant Container 6333]
-    AG --> VAL[Validator Container Lua tools]
+    U[User Browser or CLI] --> API[API service FastAPI 8080]
+    API --> OLL[Ollama service 11434 optional]
+    API --> QDR[Qdrant service 6333 optional]
+    API --> FS[Local templates and indexed files]
 ```
 
-### Docker Compose профили запуска
+### Профили запуска
 
-| Профиль | Описание | Команда |
-|---------|----------|---------|
-| `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
-| `api` | Только API сервис | `docker compose up -d api` |
-| `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
-| `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
+| Профиль/режим | Что запускается | Команда |
+|---|---|---|
+| `full` | API + Ollama + Qdrant | `docker compose --profile full up -d` |
+| `api` | API (и зависимости по умолчанию из compose) | `docker compose up -d` |
+| `ollama` | Только Ollama | `docker compose --profile ollama up -d` |
+| `qdrant` | Только Qdrant | `docker compose --profile qdrant up -d` |
+| `no-ai` (скрипт-алиас) | Только API | `run.bat no-ai` / `./run.sh no-ai` |
 
-### Однострочный запуск
+Однострочный запуск (базовый):
 
 ```bash
 docker compose up --build
@@ -165,63 +108,56 @@ docker compose up --build
 
 ---
 
-## 5. C4 Level 3 — Components (внутри Agent Container)
+## 5. C4 Level 3 — Components (внутри API runtime)
 
-> **Важно**: Все компоненты агента находятся в `agent/core/`. API слой использует маршруты из `api/`.
-
-### Основные компоненты в agent/core/
+Основные компоненты в `agent/core/`:
 
 1. `RequestNormalizer`
- - очищает и нормализует пользовательский запрос
- - определяет язык ответа (RU/EN)
+- нормализация запроса
+- детект языка
 
 2. `IntentAndAmbiguityAnalyzer`
- - определяет, достаточно ли данных для генерации
- - если данных мало, формирует уточняющие вопросы
+- определяет, нужны ли уточнения
 
 3. `ClarificationManager`
- - хранит вопросы и ответы по сессии
- - возвращает статус `need_clarification`
+- хранит/применяет ответы на уточняющие вопросы
 
-4. `Retriever` (в `agent/core/retriever.py`)
- - находит релевантные локальные Lua-примеры
- - гибридный поиск: lexical + spaCy + BGE embeddings + BGE reranker
- - file-first индексация кодовой базы через Qdrant
+4. `Retriever`
+- file-first индексация проекта
+- lexical scoring
+- опционально: spaCy, embeddings, reranker
+- опционально: граф связности кода (NetworkX)
+- опционально: Qdrant backend
 
 5. `PromptBuilder`
- - собирает безопасный системный промпт
- - добавляет правила генерации Lua и ограничения
+- сборка prompt с примерами и ограничениями
 
 6. `CodeGenerator`
- - вызывает Ollama через `/api/generate`
- - получает первичный Lua-код
+- вызов локального Ollama `/api/generate`
+- retry/backoff по настраиваемым кодам и timeout
 
 7. `ValidationOrchestrator`
- - запускает `luac -p`
- - при наличии запускает `luacheck`
- - проверяет запрет JsonPath и нормализует ошибки для следующего шага
+- `ValidatorService` (`luac` + `luacheck`)
+- `LowCodePolicy` (включая запрет JsonPath)
 
 8. `LowCodeContract`
- - извлекает Lua-код из ответа модели (если модель вернула JSON/обертку)
- - нормализует итог в формат JSON-объекта с `lua{...}lua`
+- извлечение Lua-кода из ответа модели
+- сборка JSON-строки формата `lua{...}lua`
 
 9. `RefinementEngine`
- - при ошибках делает до 3 циклов исправления
- - на выходе возвращает лучший валидный вариант
+- iterative refine до `MAX_REFINE_STEPS`
 
 10. `ResponseFormatter`
- - возвращает результат в формате API
- - если код не удалось довести до OK, отдает лучшую версию + список ошибок
+- формирует API-ответ с блоками `generation`, `runtime`, `validation`
 
 11. `PermissionManager`
- - управляет allow/deny/ask для внутренних действий агента
+- policy `allow/deny/ask` для внутренних действий (`task.explore`, `task.generate`, `task.validate`, `session.compact`)
 
 12. `SubagentLayer`
- - role-based subagents: explorer -> generator -> validator
- - инкапсулирует логику работы с под-агентами
+- role-separated вызовы explorer/generator/validator
 
 13. `ContextCompactor`
- - сжимает контекст для длинных сессий
+- сжатие истории сессии при длинном контексте
 
 ```mermaid
 flowchart TB
@@ -235,48 +171,50 @@ flowchart TB
     G --> LC[LowCodeContract]
     LC --> V[ValidationOrchestrator]
     V -->|ok| OUT[ResponseFormatter]
-    V -->|errors and retries < 3| F[RefinementEngine]
+    V -->|errors and retries remain| F[RefinementEngine]
     F --> V
 ```
+
+Примечание: `agent/core/memory_layer.py` присутствует в проекте, но в текущем `AgentOrchestrator` не подключен в runtime-пайплайн.
 
 ---
 
 ## 6. C4 Level 4 — Code/Module Design
 
-Структура проекта:
+Актуальная структура (ключевые модули):
 
 ```text
 mts-true-tech/
   docker-compose.yml
+  Dockerfile
   README.md
-  .env.example
-  .env
-  .env.local-ai
   requirements.txt
+  requirements-heavy.txt
+  requirements-ml.txt
   api/
     main.py
-    schemas.py
     routes_generate.py
+    schemas.py
   agent/
-    __init__.py
     core/
-      orchestrator.py          # Agent Orchestrator с run_stream() для SSE
+      orchestrator.py
       session_store.py
-      config.py                 # Настройки с fallback для env variables
+      config.py
       request_normalizer.py
       intent_analyzer.py
-      lowcode_contract.py      # Извлечение lua{...}lua из ответа модели
-      lowcode_policy.py
       clarification_manager.py
-      retriever.py              # Гибридный retriever с file-first indexing
+      retriever.py
       prompt_builder.py
       code_generator.py
       validation_orchestrator.py
+      lowcode_contract.py
+      lowcode_policy.py
       refinement_engine.py
       response_formatter.py
       context_compactor.py
       permission_manager.py
       subagent_layer.py
+      memory_layer.py
       prompts/
         system_lua_ru_en.txt
         clarify.txt
@@ -287,40 +225,19 @@ mts-true-tech/
       run_luac.py
       run_luacheck.py
   kb/
-    ingest.py
-    vector_store/
-      qdrant_client.py
-    templates/                 # Lua шаблоны для retrieval
+    templates/
       *.lua
     retriever/
       synonyms.json
       ignore_dirs.txt
-    vector_docs/               # Документация для векторизации
-      lua_complete_guide.md    # Полный Lua guide для Qdrant
-  llm/
-    fallback.py
-    schemas.py
-    prompts.py
-    llm_manager.py
-    tools/
-      analyse_user_request.py
-  utils/
-    context_tracker.py
+    vector_docs/
+      lua_complete_guide.md
+  vector_store/
+    qdrant_client.py
   ui/
     app.py
-  tools/
-    retrieval_eval.py
   tests/
 ```
-
-Назначение модулей:
-- `api/` — внешний контракт и транспорт (FastAPI)
-- `agent/core/` — бизнес-логика агентности, оркестратор с SSE streaming
-- `validator/` — проверка Lua-кода
-- `kb/` — Knowledge base, шаблоны, документация для векторизации
-- `llm/` — LLM менеджер
-- `ui/` — слой демонстрации (Streamlit)
-- `tests/` — тесты (pytest)
 
 ---
 
@@ -329,93 +246,93 @@ mts-true-tech/
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant API as FastAPI
-    participant AG as Agent
-    participant KB as Retriever
+    participant API as FastAPI route
+    participant AG as AgentOrchestrator
+    participant RET as Retriever
     participant LLM as Ollama
     participant VAL as Validator
 
-    U->>API: POST /generate { prompt }
-    API->>AG: run(prompt, session)
+    U->>API: POST /generate
+    API->>AG: run(prompt, session_id, replies)
+    AG->>AG: normalize + language detect + permission checks
 
-    AG->>AG: analyze ambiguity
-    alt Требуются уточнения
-        AG-->>API: need_clarification + questions
-        API-->>U: status=need_clarification
-    else Контекст достаточный
-        AG->>KB: top-k Lua examples
-        KB-->>AG: examples
-        AG->>LLM: generate Lua with context
-        LLM-->>AG: raw_response_v1
-        AG->>AG: LowCodeContract.extract_lua_code
+    alt need_clarification
+        AG-->>API: response.final status=need_clarification
+        API-->>U: JSON
+    else continue
+        AG->>RET: top_k_with_scores(prompt)
+        RET-->>AG: examples + scores
+        AG->>LLM: /api/generate
+        LLM-->>AG: raw text
+        AG->>AG: extract_lua_code
+        AG->>VAL: validate_full(code)
 
-        loop max 3
-            AG->>VAL: validate(code)
-            VAL-->>AG: ok or errors
-            alt errors
-                AG->>LLM: refine using errors
-                LLM-->>AG: raw_response_next
-                AG->>AG: LowCodeContract.extract_lua_code
-            else ok
-                AG->>AG: LowCodeContract.build_lowcode_json_string
-                AG-->>API: done + code
-            end
+        loop while syntax not ok and iterations < MAX_REFINE_STEPS
+            AG->>LLM: refine(code, errors)
+            LLM-->>AG: refined raw text
+            AG->>VAL: validate_full(refined_code)
         end
 
-        API-->>U: JSON response
+        AG-->>API: response.final (ok/partial/error)
+        API-->>U: JSON
     end
 ```
 
 ---
 
-## 8. Состояния агентного цикла (State)
+## 8. Состояния агентного цикла
 
 ```mermaid
 stateDiagram-v2
     [*] --> INTAKE
-    INTAKE --> CLARIFY: запрос неоднозначен
-    INTAKE --> RETRIEVE: запрос достаточен
-    CLARIFY --> RETRIEVE: ответы получены
+    INTAKE --> CLARIFY: ambiguity
+    INTAKE --> RETRIEVE: enough context
+    CLARIFY --> RETRIEVE: answers provided
     RETRIEVE --> GENERATE
     GENERATE --> VALIDATE
-    VALIDATE --> DONE: код валиден
-    VALIDATE --> REFINE: есть ошибки и retries < 3
+    VALIDATE --> DONE: syntax_ok
+    VALIDATE --> REFINE: errors and retry budget
     REFINE --> VALIDATE
-    VALIDATE --> DONE: лимит итераций исчерпан
+    VALIDATE --> DONE: retry budget exhausted
     DONE --> [*]
 ```
 
 ---
 
-## 9. API-контракт
+## 9. API-контракт (по текущему коду)
 
-### Основные endpoints
-
-#### POST /generate (из `api/routes_generate.py`)
+### POST /generate
 
 Вход:
 
 ```json
 {
   "prompt": "Функция factorial(n) для n >= 0",
-  "session_id": "uuid (опционально)",
+  "session_id": "uuid-optional",
   "clarification_answers": {},
   "permission_replies": {}
 }
 ```
 
-Выход (LowCode-совместимый):
+Ключевые статусы ответа:
+- `ok`
+- `partial`
+- `error`
+- `need_clarification`
+- `need_permission`
+
+Пример структуры ответа:
 
 ```json
 {
   "code": "{\"result\":\"lua{return 42}lua\"}",
-  "status": "ok|need_clarification|partial",
+  "status": "ok",
   "questions": [],
   "permission_requests": [],
   "errors": [],
-  "session_id": "uuid",
+  "session_id": "...",
   "iterations": 0,
-  "model": "qwen2.5-coder:7b",
+  "model": "qwen2.5-coder:3b-instruct-q4_K_M",
   "generation": {
     "source": "model",
     "attempts": 1,
@@ -423,119 +340,98 @@ stateDiagram-v2
     "fallback_reason": ""
   },
   "runtime": {
-    "latency_ms": 1500,
-    "refine_stop_reason": "none",
-    "retrieval_top_scores": [{"name": "factorial.lua", "score": 0.95}],
+    "latency_ms": 1200,
+    "refine_stop_reason": "syntax_ok",
+    "retrieval_top_scores": [{"name": "factorial.lua", "score": 2.95}],
     "retriever_config_errors": [],
     "runtime_config_errors": []
   },
   "validation": {
-    "syntax": "ok|error",
-    "static": "ok|warn|error",
-    "iterations": 2
+    "syntax": "ok",
+    "static": "ok",
+    "iterations": 0
   },
   "metrics": {
-    "p95_latency_ms": 2000.0,
-    "peak_vram_mb": 6144.0
+    "p95_latency_ms": 1200.0,
+    "peak_vram_mb": 0.0
   }
 }
 ```
 
-#### POST /generate/stream (SSE)
+### POST /generate/stream (SSE)
 
-Пошаговая генерация событий:
-- `start` — начало генерации
-- `retrieval` — результаты retrieval
-- `generation` — генерация от модели
-- `validation` — результаты валидации
-- `refine` — итерация refinement
-- `done` — завершение
-
-### Примеры LowCode-формата
-
-Сценарий "функция factorial":
-
-```json
-{ "code": "{\"result\":\"lua{return 42}lua\"}" }
-```
-
-Сценарий "последний email":
-
-```json
-{ "code": "{\"lastEmail\":\"lua{return wf.vars.emails[#wf.vars.emails]}lua\"}" }
-```
+События, которые реально отправляет `run_stream()`:
+- `session.status`
+- `phase.started`
+- `phase.completed`
+- `task.started`
+- `task.completed`
+- `message.part.delta`
+- `validation.updated`
+- `permission.asked`
+- `permission.replied`
+- `context.compacted`
+- `response.final`
+- завершающий маркер: `data: [DONE]`
 
 ---
 
 ## 10. Локальность и безопасность
 
-### Принципы
-- Нет сетевых вызовов к OpenAI/Anthropic/Gemini и т.д.
-- Все данные: только локальные контейнеры.
-- Логи без чувствительных секретов.
-- Режим запуска может быть с `network_mode: bridge` и без внешних egress-правил.
+Принципы текущей реализации:
+- Генерация через локальный Ollama endpoint (`OLLAMA_BASE_URL`).
+- Локальные шаблоны и локальный retrieval индекс.
+- Qdrant используется локально и может быть отключен (fallback на локальный retrieval).
+- В коде нет интеграции с OpenAI/Anthropic/Gemini runtime API.
+- Проверка Lua выполняется локальными утилитами (`luac`, `luacheck`), если доступны в среде.
 
-### Проверки для жюри
-1. Показать `docker compose ps`.
-2. Показать, что endpoint работает локально: `curl http://localhost:8080/generate`.
-3. Показать отсутствие внешних запросов в логах.
-4. Показать `nvidia-smi` во время генерации и пик VRAM ≤ 8 GB.
-
----
-
-## 11. Воспроизводимость и DevOps
-
-### Требования к README
-Нужно зафиксировать:
-- точный тег модели (`ollama pull <tag>`);
-- параметры запуска модели;
-- однострочный запуск;
-- команды smoke-тестов;
-- как проверить VRAM-пик.
-
-### Минимальный smoke test
-1. Запустить стек.
-2. Отправить 3 контрольных запроса (простой, средний, edge-case).
-3. Для каждого запроса сохранить:
-- вход;
-- финальный код;
-- результат `luac -p`;
-- число итераций исправления.
+Проверки для демо:
+1. `docker compose ps`
+2. `curl -sS http://localhost:8080/health`
+3. `curl -X POST http://localhost:8080/generate -H "Content-Type: application/json" -d "{\"prompt\":\"sum(a,b)\"}"`
+4. При необходимости: `nvidia-smi` во время генерации
 
 ---
 
-## 12. Метрики качества
+## 11. Воспроизводимость
 
-### Функциональные
-- `valid_syntax_rate`: доля ответов, проходящих `luac -p`.
-- `first_pass_success`: доля задач, где код валиден без доработок.
-- `avg_refine_iterations`: среднее число итераций.
-
-### Нефункциональные
-- `p95_latency_ms` для `/generate`.
-- `peak_vram_mb`.
-- `local_only_compliance`: бинарный чек отсутствия внешних API.
+Минимум для воспроизведения:
+1. Заполнить `.env` на базе `.env.example`.
+2. Поднять сервисы (`docker compose up --build` или `run.bat full` / `./run.sh full`).
+3. Загрузить модель в Ollama (если не загружена).
+4. Выполнить smoke-запросы в `/generate` и `/generate/stream`.
+5. Проверить валидацию и количество refine-итераций в ответе.
 
 ---
 
-## 13. Привязка к критериям оценки
+## 12. Метрики
 
-1. Качество Lua-кода (0-50)
-- усиливается за счет Retrieval + Validator + Refine loop.
+Фактически отдаваемые runtime-метрики:
+- `runtime.latency_ms`
+- `runtime.refine_stop_reason`
+- `runtime.retrieval_top_scores`
+- `validation.syntax/static/iterations`
+- `metrics.peak_vram_mb` (через NVML, если доступен)
 
-2. Агентность и итерации (0-25)
-- обеспечивается явным циклом Clarify/Generate/Validate/Refine.
+---
 
-3. Локальность и воспроизводимость (0-25)
-- обеспечивается контейнеризацией, Ollama локально, фиксированными параметрами и проверками.
+## 13. Привязка к критериям
+
+1. Качество Lua-кода:
+- retrieval + validate + refine loop.
+
+2. Агентность:
+- clarifications, permissions, итеративные исправления.
+
+3. Локальность и воспроизводимость:
+- docker-compose, локальный Ollama, локальный retrieval/Qdrant, отсутствие внешних LLM API.
 
 ---
 
 ## 14. Короткий итог
 
-Эта архитектура закрывает все обязательные требования:
-- C4-описание от контекста до модулей кода;
-- агентный цикл с уточнениями и доработкой;
-- локальный runtime без внешних AI API;
-- проверяемая валидация Lua;
-- воспроизводимый запуск через Docker.
+Документ отражает текущую реализацию репозитория:
+- реальные сервисы compose (`api`, `ollama`, `qdrant`);
+- реальный агентный pipeline и события SSE;
+- реальные форматы ответа и статусы API;
+- реальные точки расширения (опциональный Qdrant, embeddings/reranker, compaction, permission flow).
