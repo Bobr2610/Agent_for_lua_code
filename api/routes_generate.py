@@ -1,3 +1,4 @@
+import asyncio
 import time
 import threading
 from fastapi import APIRouter
@@ -176,21 +177,25 @@ def generate(request: GenerateRequest) -> GenerateResponse:
 
 
 @router.post("/generate/stream")
-def generate_stream(request: GenerateRequest) -> StreamingResponse:
-    import asyncio
-
+async def generate_stream(request: GenerateRequest) -> StreamingResponse:
     async def event_iter():
         try:
-            for event in orchestrator.run_stream(
-                prompt=request.prompt,
-                session_id=request.session_id,
-                clarification_answers=request.clarification_answers,
-                permission_replies=request.permission_replies,
-            ):
+            loop = asyncio.get_event_loop()
+            def run_sync():
+                return orchestrator.run_stream(
+                    prompt=request.prompt,
+                    session_id=request.session_id,
+                    clarification_answers=request.clarification_answers,
+                    permission_replies=request.permission_replies,
+                )
+            sync_gen = await loop.run_in_executor(None, run_sync)
+            for event in sync_gen:
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
                 await asyncio.sleep(0)
+            yield "data: [DONE]\n\n"
         except Exception as e:
-            yield f"data: {{'error': '{str(e)}'}}\n\n"
+            yield f"data: {json.dumps({'error': str(e)})}\n\n"
+            yield "data: [DONE]\n\n"
 
     return StreamingResponse(
         event_iter(),

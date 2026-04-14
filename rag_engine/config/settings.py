@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,13 +23,20 @@ class Settings(BaseSettings):
     OLLAMA_NUM_THREADS: int = 0
     OLLAMA_NUM_GPU_LAYERS: int = 0
     
-    # Ollama retries
-    OLLAMA_TIMEOUT_SEC: float = 120.0
+    # Ollama retries - increased for long generation (10+ minutes)
+    OLLAMA_TIMEOUT_SEC: float = 900.0
     OLLAMA_RETRY_ATTEMPTS: int = 3
     OLLAMA_RETRY_BASE_DELAY_SEC: float = 1.0
     OLLAMA_RETRY_BACKOFF_FACTOR: float = 2.0
     OLLAMA_RETRY_JITTER_SEC: float = 0.5
     OLLAMA_RETRYABLE_STATUS_CODES: str = "429,500,502,503,504"
+    
+    @field_validator("OLLAMA_TIMEOUT_SEC")
+    @classmethod
+    def validate_timeout(cls, v: float) -> float:
+        if v < 600:
+            raise ValueError("OLLAMA_TIMEOUT_SEC must be >= 600 for 10+ min generation")
+        return v
     
     # Embeddings
     EMBEDDING_MODEL: str = "nomic-embed-text"

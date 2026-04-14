@@ -17,11 +17,11 @@ class Settings:
         self.ollama_num_predict = self._require_int("OLLAMA_NUM_PREDICT")
         self.ollama_batch = self._require_int("OLLAMA_BATCH")
         self.ollama_parallel = self._require_int("OLLAMA_PARALLEL")
-        self.ollama_timeout_sec = self._require_int("OLLAMA_TIMEOUT_SEC")
+        self.ollama_timeout_sec = self._require_int("OLLAMA_TIMEOUT_SEC", 900)
         self.ollama_retry_attempts = self._require_int("OLLAMA_RETRY_ATTEMPTS")
-        self.ollama_retry_base_delay_sec = self._require_float("OLLAMA_RETRY_BASE_DELAY_SEC")
-        self.ollama_retry_backoff_factor = self._require_float("OLLAMA_RETRY_BACKOFF_FACTOR")
-        self.ollama_retry_jitter_sec = self._require_float("OLLAMA_RETRY_JITTER_SEC")
+        self.ollama_retry_base_delay_sec = self._require_float("OLLAMA_RETRY_BASE_DELAY_SEC", 1.0)
+        self.ollama_retry_backoff_factor = self._require_float("OLLAMA_RETRY_BACKOFF_FACTOR", 2.0)
+        self.ollama_retry_jitter_sec = self._require_float("OLLAMA_RETRY_JITTER_SEC", 0.5)
         self.max_refine_steps = self._require_int("MAX_REFINE_STEPS")
         self.refine_repeat_state_limit = self._require_int("REFINE_REPEAT_STATE_LIMIT")
         self.refine_same_code_limit = self._require_int("REFINE_SAME_CODE_LIMIT")
@@ -42,9 +42,11 @@ class Settings:
             return ""
         return value.strip()
 
-    def _require_int(self, name: str) -> int:
+    def _require_int(self, name: str, fallback: int | None = None) -> int:
         value = os.getenv(name)
         if value is None or not value.strip():
+            if fallback is not None:
+                return fallback
             self._errors.append(f"agent_config: missing required env {name}")
             return 0
         try:
@@ -53,9 +55,11 @@ class Settings:
             self._errors.append(f"agent_config: invalid value for env {name}: {value!r}")
             return 0
 
-    def _require_float(self, name: str) -> float:
+    def _require_float(self, name: str, fallback: float | None = None) -> float:
         value = os.getenv(name)
         if value is None or not value.strip():
+            if fallback is not None:
+                return fallback
             self._errors.append(f"agent_config: missing required env {name}")
             return 0.0
         try:
