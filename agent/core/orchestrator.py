@@ -204,8 +204,9 @@ class AgentOrchestrator:
         key_name = None
         generation_result = {}
 
+        prompt_for_template_pick = self._build_template_pick_prompt(clean_prompt, session.answers)
         template_pick = self._pick_template_example(
-            prompt=clean_prompt,
+            prompt=prompt_for_template_pick,
             examples=examples,
             scores=retrieval_top_scores,
         )
@@ -496,6 +497,14 @@ class AgentOrchestrator:
         }
 
     def _pick_template_example(self, *, prompt: str, examples: list[str], scores: list[dict]) -> dict | None:
+        # For recallTime -> unix intent, always prefer canonical local template.
+        if self._is_recalltime_unix_prompt(prompt):
+            raw = self._load_template_raw("iso_to_unix.lua")
+            if raw:
+                code, key_name = self.lowcode_contract.extract_lua_code(raw)
+                if code.strip():
+                    return {"raw": raw, "code": code, "key_name": key_name}
+
         if not examples or not scores:
             return None
         if len(examples) != len(scores):
@@ -506,6 +515,17 @@ class AgentOrchestrator:
         template_names = self._template_names()
         if not template_names:
             return None
+
+        forced_template = self._forced_template_for_prompt(prompt)
+        if forced_template and forced_template in template_names:
+            for idx, item in enumerate(scores):
+                if str(item.get("name", "")) != forced_template:
+                    continue
+                raw = self._load_template_raw(forced_template) or examples[idx]
+                code, key_name = self.lowcode_contract.extract_lua_code(raw)
+                if code.strip():
+                    return {"raw": raw, "code": code, "key_name": key_name}
+                break
 
         is_recall_unix = self._is_recalltime_unix_prompt(prompt)
         if is_recall_unix:
@@ -557,6 +577,29 @@ class AgentOrchestrator:
         if "recalltime" not in text:
             return False
         return "unix" in text or "epoch" in text
+
+    @staticmethod
+    def _build_template_pick_prompt(prompt: str, answers: dict[str, str]) -> str:
+        answers_text = "\n".join(value for value in answers.values() if value)
+        if not answers_text:
+            return prompt
+        return f"{prompt}\n{answers_text}"
+
+    def _forced_template_for_prompt(self, prompt: str) -> str:
+        text = (prompt or "").lower()
+        if self._is_recalltime_unix_prompt(text):
+            return "iso_to_unix.lua"
+        if ("email" in text or "emails" in text or "mail" in text) and (
+            "послед" in text or "last" in text
+        ):
+            return "last_email.lua"
+        if "try_count_n" in text:
+            return "try_counter.lua"
+        if ("счетчик" in text or "counter" in text) and (
+            "попыт" in text or "attempt" in text or "итерац" in text
+        ):
+            return "try_counter.lua"
+        return ""
 
     def _load_template_raw(self, template_name: str) -> str:
         templates_dir = Path(__file__).resolve().parents[2] / "kb" / "templates"
