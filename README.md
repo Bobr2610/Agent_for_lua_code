@@ -13,8 +13,8 @@
 - Локальный вызов Ollama (`/api/generate`)
 - Валидация через `luac -p` и `luacheck` (если установлены)
 - Локальные Lua-шаблоны в `kb/templates`
-- Гибридный retriever: lexical + spaCy + BGE-light embeddings + graph boost (NetworkX)
-- Qdrant-поддержка для cosine-векторного поиска по file-first индексу кодовой базы
+- Гибридный retriever: lexical + опционально spaCy + опционально embeddings/reranker + graph boost (NetworkX)
+- Опциональная Qdrant-поддержка для cosine-векторного поиска по file-first индексу кодовой базы
 
 ## Структура
 
@@ -94,7 +94,7 @@ INSTALL_ML=true docker compose build api
 | Профиль | Описание | Команда |
 |---------|----------|---------|
 | `full` | Полный стек (API + Ollama + Qdrant) | `docker compose --profile full up -d` |
-| `api` | Только API сервис | `docker compose up -d api` |
+| `api` | Только API сервис | `docker compose up -d` |
 | `no-ai` | Алиас для API-only режима | `docker compose up -d api` |
 | `ollama` | Только Ollama модель | `docker compose --profile ollama up -d` |
 | `qdrant` | Только Qdrant векторная БД | `docker compose --profile qdrant up -d` |
@@ -235,7 +235,7 @@ curl -N -X POST http://localhost:8080/generate/stream \
   -d '{"prompt":"Сделай Lua функцию sum(a,b)","permission_replies":{"task.generate":"allow"}}'
 ```
 
-События включают: `session.status`, `phase.started`, `phase.completed`, `task.started`, `task.completed`, `message.part.delta`, `validation.updated`, `permission.asked`, `response.final`.
+События включают: `session.status`, `phase.started`, `phase.completed`, `task.started`, `task.completed`, `message.part.delta`, `validation.updated`, `permission.asked`, `permission.replied`, `context.compacted`, `response.final`, затем `data: [DONE]`.
 
 ## Настройки compaction
 
@@ -245,7 +245,7 @@ curl -N -X POST http://localhost:8080/generate/stream \
 
 ## Persistent Memory (MemLayer, NO Hardcode)
 
-Интеграция памяти вынесена в отдельный слой `agent/components/memory_layer.py`.
+Интеграция памяти вынесена в отдельный слой `agent/core/memory_layer.py`.
 Провайдер, модель и хранилище задаются только через `.env`, без хардкода в коде.
 
 - `MEMORY_ENABLED` — включить/выключить memory слой (`true/false`)
@@ -256,11 +256,11 @@ curl -N -X POST http://localhost:8080/generate/stream \
 - `MEMORY_OPERATION_MODE` — режим MemLayer: `local`, `online`, `lightweight`
 - `MEMORY_PROVIDER_HOST` — host для локальных провайдеров (`ollama`/`lmstudio`)
 
-Как это работает:
+Текущий статус интеграции:
 
-1. Перед генерацией оркестратор запрашивает релевантный memory-контекст по `session_id`.
-2. Memory-контекст добавляется в prompt генерации.
-3. После ответа агент сохраняет результат шага в persistent memory.
+1. Модуль памяти и env-параметры присутствуют в проекте.
+2. В текущем `agent/core/orchestrator.py` memory-layer не подключен в активный runtime-пайплайн.
+3. Поэтому генерация сейчас работает без memory-контекста, пока интеграция не включена в оркестратор.
 
 ## Тесты
 
