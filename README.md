@@ -2,6 +2,15 @@
 
 Локальная агентская система для генерации Lua-кода по C4-архитектуре из задания.
 
+## AI-Enabled Repo
+
+Chat with DeepWiki to get answers about this repo:
+
+[Ask DeepWiki](https://deepwiki.com/Bobr2610/Agent_for_lua_code)
+
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Bobr2610/Agent_for_lua_code)
+
+
 ## Что реализовано
 
 - FastAPI endpoint `POST /generate`
