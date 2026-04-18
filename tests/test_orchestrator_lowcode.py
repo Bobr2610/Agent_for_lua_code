@@ -230,6 +230,74 @@ class TestOrchestratorLowCode(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertTrue(any("connection refused" in err for err in result["errors"]))
 
+    def test_forces_last_email_template_when_template_present_in_noisy_scores(self) -> None:
+        orchestrator = AgentOrchestrator()
+
+        orchestrator.intent.analyze = lambda prompt: {"need_clarification": False, "questions": []}
+        orchestrator.retriever.top_k = lambda prompt, k: []
+        orchestrator.retriever.top_k_with_scores = lambda prompt, k: [
+            {
+                "name": "docs/noisy_chunk.md#L10",
+                "score": 4.7,
+                "text": "return os.time()",
+            },
+            {
+                "name": "last_email.lua",
+                "score": 3.1,
+                "text": "return wf.vars.emails[#wf.vars.emails]",
+            },
+        ]
+        orchestrator.generator.generate_with_meta = lambda prompt: {
+            "text": '{"result":"lua{return os.time()}lua"}',
+            "source": "model",
+            "attempts": 1,
+            "error": "",
+        }
+
+        result = orchestrator.run(
+            prompt="Из полученного списка email получи последний",
+            session_id="forced-last-email",
+            clarification_answers={},
+        )
+
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("wf.vars.emails[#wf.vars.emails]", result["code"])
+        self.assertEqual(result["generation"]["source"], "retriever_template")
+
+    def test_forces_try_counter_template_when_template_present_in_noisy_scores(self) -> None:
+        orchestrator = AgentOrchestrator()
+
+        orchestrator.intent.analyze = lambda prompt: {"need_clarification": False, "questions": []}
+        orchestrator.retriever.top_k = lambda prompt, k: []
+        orchestrator.retriever.top_k_with_scores = lambda prompt, k: [
+            {
+                "name": "docs/noisy_chunk.md#L20",
+                "score": 4.9,
+                "text": "return 0",
+            },
+            {
+                "name": "try_counter.lua",
+                "score": 3.0,
+                "text": "return wf.vars.try_count_n + 1",
+            },
+        ]
+        orchestrator.generator.generate_with_meta = lambda prompt: {
+            "text": '{"result":"lua{return 0}lua"}',
+            "source": "model",
+            "attempts": 1,
+            "error": "",
+        }
+
+        result = orchestrator.run(
+            prompt="Увеличивай значение переменной try_count_n на каждой итерации",
+            session_id="forced-try-counter",
+            clarification_answers={},
+        )
+
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("wf.vars.try_count_n + 1", result["code"])
+        self.assertEqual(result["generation"]["source"], "retriever_template")
+
 
 if __name__ == "__main__":
     unittest.main()
